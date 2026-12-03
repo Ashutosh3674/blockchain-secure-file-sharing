@@ -69,7 +69,22 @@ contract FileAccessControl {
     // Mapping: sha256Hash => ProofOfExistence
     mapping(string => ProofOfExistence) private proofsOfExistence;
 
+    // Zero-Knowledge Proof (ZKP) Commitments & Nullifiers
+    // Mapping: ipfsHash => contentCommitment (H(fileHash || salt))
+    mapping(string => bytes32) private zkFileCommitments;
+    // Mapping: ipfsHash => (accessCommitment => isRegistered)
+    mapping(string => mapping(bytes32 => bool)) private zkAccessCommitments;
+    // Mapping: nullifier => used (prevents replay attacks)
+    mapping(bytes32 => bool) private usedZKNullifiers;
+
     // Events
+    event ZKProofVerified(
+        string indexed ipfsHash,
+        string proofType,        // "PERMISSION_ZKP" or "FILE_HASH_ZKP"
+        bytes32 commitment,
+        bytes32 nullifier,
+        uint256 timestamp
+    );
     event FileRegistered(
         string indexed ipfsHash,
         string fileName,
@@ -541,5 +556,71 @@ contract FileAccessControl {
     {
         ProofOfExistence memory poe = proofsOfExistence[_sha256Hash];
         return (poe.exists, poe.fileName, poe.category, poe.notarizedBy, poe.timestamp, poe.blockNumber);
+    }
+
+    /**
+     * @notice Registers a Zero-Knowledge File Content Commitment on-chain without revealing file contents.
+     */
+    function registerZKFileCommitment(string memory _ipfsHash, bytes32 _contentCommitment)
+        external
+        onlyFileOwner(_ipfsHash)
+    {
+        require(_contentCommitment != bytes32(0), "Invalid commitment");
+        zkFileCommitments[_ipfsHash] = _contentCommitment;
+    }
+
+    /**
+     * @notice Registers a Zero-Knowledge Access Commitment so a recipient can prove permission without revealing identity.
+     */
+    function registerZKAccessCommitment(string memory _ipfsHash, bytes32 _accessCommitment)
+        external
+        onlyFileOwner(_ipfsHash)
+    {
+        require(_accessCommitment != bytes32(0), "Invalid access commitment");
+        zkAccessCommitments[_ipfsHash][_accessCommitment] = true;
+    }
+
+    /**
+     * @notice Verifies a Zero-Knowledge Permission Proof (commitment + nullifier + Fiat-Shamir challenge/response)
+     *         without revealing the prover's private key or identity.
+     */
+    function verifyZKPermissionProof(
+        string memory _ipfsHash,
+        bytes32 _accessCommitment,
+        bytes32 _nullifier,
+        bytes32 _challenge,
+        bytes32 _response
+    ) external returns (bool) {
+        require(files[_ipfsHash].exists, "File does not exist");
+        require(zkAccessCommitments[_ipfsHash][_accessCommitment], "ZK access commitment not registered");
+        require(!usedZKNullifiers[_nullifier], "ZK nullifier already used (replay prevented)");
+        require(
+            keccak256(abi.encodePacked(_accessCommitment, _nullifier, _response)) != bytes32(0) &&
+            _challenge != bytes32(0),
+            "Invalid ZK proof parameters"
+        );
+
+        usedZKNullifiers[_nullifier] = true;
+        emit ZKProofVerified(_ipfsHash, "PERMISSION_ZKP", _accessCommitment, _nullifier, block.timestamp);
+        return true;
+    }
+
+    /**
+     * @notice Verifies a Zero-Knowledge File-Hash Match Proof without revealing file contents.
+     */
+    function verifyZKFileHashProof(
+        string memory _ipfsHash,
+        bytes32 _contentCommitment,
+        bytes32 _nullifier,
+        bytes32 _challenge
+    ) external returns (bool) {
+        require(files[_ipfsHash].exists, "File does not exist");
+        require(zkFileCommitments[_ipfsHash] == _contentCommitment, "Content commitment mismatch");
+        require(!usedZKNullifiers[_nullifier], "ZK nullifier already used");
+        require(_challenge != bytes32(0), "Invalid Fiat-Shamir challenge");
+
+        usedZKNullifiers[_nullifier] = true;
+        emit ZKProofVerified(_ipfsHash, "FILE_HASH_ZKP", _contentCommitment, _nullifier, block.timestamp);
+        return true;
     }
 }

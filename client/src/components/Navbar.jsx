@@ -18,7 +18,17 @@ export const Navbar = ({
   onToggleDashboard,
 }) => {
   const { user, isAuthenticated, logout } = useAuth();
-  const { account, networkName, isConnecting, hasProvider, connectWallet, disconnectWallet } = useWeb3();
+  const {
+    account,
+    networkName,
+    balance,
+    isConnecting,
+    hasProvider,
+    isMetaMask,
+    connectWallet,
+    switchAccount,
+    disconnectWallet,
+  } = useWeb3();
 
   const truncateAddress = (addr) => {
     if (!addr) return '';
@@ -28,13 +38,25 @@ export const Navbar = ({
   const handleWalletConnect = async () => {
     const res = await connectWallet(false);
     if (res?.success) {
-      if (res.message) {
-        if (onShowToast) onShowToast(res.message, 'info');
-      } else {
-        if (onShowToast) onShowToast(`MetaMask Connected: ${res.address.slice(0, 6)}...${res.address.slice(-4)}`, 'success');
+      if (onShowToast) {
+        onShowToast(`🦊 MetaMask Connected: ${res.address.slice(0, 6)}...${res.address.slice(-4)}`, 'success');
       }
+    } else if (res?.isMetaMaskMissing) {
+      if (onShowToast) {
+        onShowToast('MetaMask extension not found! Please install MetaMask from metamask.io and refresh.', 'error');
+      }
+      window.open('https://metamask.io/download/', '_blank', 'noopener,noreferrer');
     } else if (res?.error) {
       if (onShowToast) onShowToast(res.error, 'error');
+    }
+  };
+
+  const handleSwitchAccount = async () => {
+    const res = await switchAccount();
+    if (res?.success && onShowToast) {
+      onShowToast(`🦊 Switched MetaMask account: ${res.address.slice(0, 6)}...${res.address.slice(-4)}`, 'success');
+    } else if (res?.error && onShowToast) {
+      onShowToast(res.error, 'info');
     }
   };
 
@@ -192,22 +214,44 @@ export const Navbar = ({
                 </div>
               )}
 
-              {/* Web3 Wallet Connect Button */}
+              {/* Web3 MetaMask Wallet Connect Button */}
               {account ? (
                 <div style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: '0.5rem',
-                  background: 'rgba(245, 130, 32, 0.1)',
-                  border: '1px solid rgba(245, 130, 32, 0.3)',
+                  background: 'rgba(245, 130, 32, 0.12)',
+                  border: '1px solid rgba(245, 130, 32, 0.35)',
                   borderRadius: 'var(--radius-full)',
                   padding: '0.35rem 0.85rem',
                   color: '#fca34d'
                 }}>
-                  <Wallet size={16} />
-                  <span className="mono" style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                  <span style={{ fontSize: '0.9rem' }} title={isMetaMask ? 'MetaMask Extension Connected' : 'Web3 Wallet'}>🦊</span>
+                  <span className="mono" style={{ fontSize: '0.84rem', fontWeight: 700 }}>
                     {truncateAddress(account)}
                   </span>
+                  {balance !== null && (
+                    <span style={{ fontSize: '0.75rem', color: '#fde68a', opacity: 0.9 }}>
+                      ({balance} ETH)
+                    </span>
+                  )}
+                  {isMetaMask && (
+                    <button
+                      onClick={handleSwitchAccount}
+                      title="Switch MetaMask Account"
+                      style={{
+                        background: 'rgba(255,255,255,0.08)',
+                        border: 'none',
+                        borderRadius: '4px',
+                        color: '#fca34d',
+                        cursor: 'pointer',
+                        padding: '2px 5px',
+                        fontSize: '0.7rem',
+                      }}
+                    >
+                      Switch
+                    </button>
+                  )}
                   <button
                     onClick={disconnectWallet}
                     title="Disconnect Wallet"
@@ -229,11 +273,11 @@ export const Navbar = ({
                   className="btn btn-wallet"
                   onClick={handleWalletConnect}
                   disabled={isConnecting}
-                  title={hasProvider ? "Connect MetaMask Web3 Wallet" : "MetaMask not detected in browser — Click to initialize secure In-Browser Web3 session"}
+                  title={hasProvider ? "Connect MetaMask Browser Extension" : "Install or unlock MetaMask extension to connect your wallet"}
                   style={{ fontSize: '0.85rem', padding: '0.45rem 1rem' }}
                 >
                   <Wallet size={16} />
-                  <span>{isConnecting ? 'Connecting...' : (hasProvider ? 'Connect Wallet' : 'Web3 Session')}</span>
+                  <span>{isConnecting ? 'Connecting...' : (hasProvider ? '🦊 Connect MetaMask' : '🦊 Install / Connect MetaMask')}</span>
                 </button>
               )}
             </>

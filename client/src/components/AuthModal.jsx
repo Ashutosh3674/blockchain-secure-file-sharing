@@ -773,7 +773,7 @@ export const AuthModal = ({ isOpen, initialMode = 'register', onClose, onSuccess
                   <label className="form-label" htmlFor="wallet" style={{ fontWeight: 600, fontSize: '0.82rem' }}>
                     Web3 Wallet Address <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(Optional)</span>
                   </label>
-                  {account && (
+                  {account ? (
                     <button
                       type="button"
                       onClick={() => setWalletAddress(account)}
@@ -787,6 +787,28 @@ export const AuthModal = ({ isOpen, initialMode = 'register', onClose, onSuccess
                       }}
                     >
                       Use Connected MetaMask
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await connectWallet(false);
+                        if (res?.success && res.address) {
+                          setWalletAddress(res.address);
+                        } else if (res?.error) {
+                          setError(res.error);
+                        }
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#fca34d',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      🦊 Connect MetaMask
                     </button>
                   )}
                 </div>

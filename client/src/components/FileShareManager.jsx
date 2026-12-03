@@ -59,6 +59,7 @@ import { FileMetadataModal } from './FileMetadataModal';
 import { TransactionDetailsModal } from './TransactionDetailsModal';
 import { AIThreatScannerModal } from './AIThreatScannerModal';
 import { StorageUpgradeModal } from './StorageUpgradeModal';
+import { ZKPModal } from './ZKPModal';
 import { cryptoService } from '../services/cryptoService';
 import { keyManagementService } from '../services/keyManagementService';
 
@@ -148,6 +149,29 @@ export const FileShareManager = ({ onShowToast }) => {
     return PERSONAS[0];
   });
 
+  // Sync activePersona whenever MetaMask account connects or switches
+  useEffect(() => {
+    if (account) {
+      setActivePersona({
+        id: 'custom',
+        name: 'Connected MetaMask',
+        address: account.toLowerCase(),
+        role: 'MetaMask Wallet',
+        color: '#fca34d',
+        badgeClass: 'badge-purple',
+      });
+    } else if (user?.walletAddress) {
+      setActivePersona({
+        id: 'user_account',
+        name: user.name ? `${user.name} (My Account)` : 'My Account',
+        address: user.walletAddress.toLowerCase(),
+        role: user.role === 'admin' ? 'Admin' : 'Registered User',
+        color: '#00f2fe',
+        badgeClass: 'badge-cyan',
+      });
+    }
+  }, [account, user?.walletAddress]);
+
   const [files, setFiles] = useState([]);
   const [logs, setLogs] = useState([]);
   const [selectedFileForGrant, setSelectedFileForGrant] = useState(null);
@@ -212,6 +236,10 @@ export const FileShareManager = ({ onShowToast }) => {
   // AI File Threat Detector Modal State
   const [isThreatModalOpen, setIsThreatModalOpen] = useState(false);
   const [selectedThreatFile, setSelectedThreatFile] = useState(null);
+
+  // Zero-Knowledge Proofs (ZKP) Modal State
+  const [isZkpModalOpen, setIsZkpModalOpen] = useState(false);
+  const [zkpTargetFile, setZkpTargetFile] = useState(null);
 
   // Blockchain Transaction Details Modal State
   const [selectedTxHash, setSelectedTxHash] = useState('');
@@ -1171,7 +1199,30 @@ export const FileShareManager = ({ onShowToast }) => {
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setZkpTargetFile(null);
+              setIsZkpModalOpen(true);
+            }}
+            style={{
+              fontSize: '0.86rem',
+              padding: '0.52rem 1rem',
+              borderColor: 'rgba(139, 92, 246, 0.45)',
+              color: '#c4b5fd',
+              background: 'rgba(139, 92, 246, 0.12)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+            title="Zero-Knowledge Proofs: Prove permission or file-hash match without revealing contents"
+          >
+            <ShieldCheck size={16} />
+            <span>🛡️ ZK Proofs</span>
+          </button>
+
           <button
             type="button"
             className="btn btn-secondary"
@@ -2205,6 +2256,26 @@ export const FileShareManager = ({ onShowToast }) => {
                       >
                         <ShieldAlert size={14} color="#f43f5e" />
                         <span>Delete</span>
+                      </button>
+
+                      {/* [🔐 Zero-Knowledge Proof] */}
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          setZkpTargetFile(file);
+                          setIsZkpModalOpen(true);
+                        }}
+                        title="Generate Zero-Knowledge Proof (prove permission or file hash without revealing contents)"
+                        style={{
+                          fontSize: '0.82rem',
+                          padding: '0.45rem 0.85rem',
+                          borderColor: 'rgba(139, 92, 246, 0.4)',
+                          color: '#c4b5fd',
+                          background: 'rgba(139, 92, 246, 0.08)',
+                        }}
+                      >
+                        <ShieldCheck size={14} color="#c4b5fd" />
+                        <span>ZK Proof</span>
                       </button>
 
                       {/* [🧾 Metadata] */}
@@ -3688,6 +3759,20 @@ export const FileShareManager = ({ onShowToast }) => {
           </div>
         </div>
       )}
+
+      {/* 🛡️ Zero-Knowledge Proofs (ZKP) Modal */}
+      <ZKPModal
+        isOpen={isZkpModalOpen}
+        onClose={() => {
+          setIsZkpModalOpen(false);
+          setZkpTargetFile(null);
+          refreshData();
+        }}
+        file={zkpTargetFile}
+        files={activeFiles}
+        activePersona={activePersona}
+        onShowToast={onShowToast}
+      />
 
     </div>
   );

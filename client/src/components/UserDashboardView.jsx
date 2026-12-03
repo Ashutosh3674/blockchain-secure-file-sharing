@@ -73,15 +73,17 @@ export const UserDashboardView = ({ onShowToast, onNavigateHome }) => {
 
   const handleLinkCurrentWallet = async () => {
     if (!account) {
-      const res = await connectWallet(true);
+      const res = await connectWallet(false);
       if (res.success && res.address) {
         setLinking(true);
         const linkRes = await linkWallet(res.address);
         setLinking(false);
         if (linkRes.success) {
           try { confetti({ particleCount: 60 }); } catch {}
-          onShowToast('Web3 Wallet successfully linked to your account!');
+          onShowToast('🦊 MetaMask Wallet successfully linked to your account!');
         }
+      } else if (res?.error) {
+        onShowToast(res.error, 'error');
       }
       return;
     }
