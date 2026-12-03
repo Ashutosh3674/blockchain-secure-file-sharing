@@ -3,38 +3,38 @@
    Vibrant Multi-Theme Cyber-Luxe Color Architecture
    ========================================================================== */
 
-/* 🌌 Default Theme: Cyber Cyan */
+/* 🌌 Default Theme: Black + Gold (Premium Look) */
 :root, [data-theme="cyber"] {
-  --theme-name: "Cyber Cyan";
-  --primary: #00f2fe;
-  --primary-glow: #00f2fe;
-  --primary-hover: #38bdf8;
-  --secondary: #8b5cf6;
-  --accent-cyan: #00f2fe;
-  --accent-blue: #3b82f6;
-  --accent-purple: #8b5cf6;
-  --accent-emerald: #10b981;
-  --accent-rose: #f43f5e;
-  --accent-amber: #f59e0b;
-  --accent-indigo: #6366f1;
+  --theme-name: "Black + Gold";
+  --primary: #D4AF37;
+  --primary-glow: #D4AF37;
+  --primary-hover: #E6C75A;
+  --secondary: #F0D77A;
+  --accent-cyan: #D4AF37;
+  --accent-blue: #F0D77A;
+  --accent-purple: #D4AF37;
+  --accent-emerald: #4ADE80;
+  --accent-rose: #F87171;
+  --accent-amber: #F0D77A;
+  --accent-indigo: #D4AF37;
 
-  --bg-primary: #060913;
-  --bg-secondary: #0c1224;
-  --bg-tertiary: #131d36;
+  --bg-primary: #111111;
+  --bg-secondary: #1C1C1C;
+  --bg-tertiary: #24221E;
   
-  --card-bg: rgba(12, 18, 36, 0.82);
-  --card-border: rgba(0, 242, 254, 0.16);
-  --card-border-hover: rgba(0, 242, 254, 0.55);
+  --card-bg: rgba(28, 28, 28, 0.94);
+  --card-border: #2E2A22;
+  --card-border-hover: rgba(230, 199, 90, 0.65);
   
-  --glow-primary: rgba(0, 242, 254, 0.35);
-  --glow-secondary: rgba(139, 92, 246, 0.25);
-  --gradient-main: linear-gradient(135deg, #00f2fe 0%, #3b82f6 50%, #8b5cf6 100%);
-  --gradient-hero: linear-gradient(135deg, #00f2fe 0%, #60a5fa 35%, #a855f7 70%, #ec4899 100%);
-  --nav-border-glow: rgba(0, 242, 254, 0.3);
+  --glow-primary: rgba(212, 175, 55, 0.25);
+  --glow-secondary: rgba(240, 215, 122, 0.18);
+  --gradient-main: linear-gradient(135deg, #D4AF37 0%, #E6C75A 55%, #F0D77A 100%);
+  --gradient-hero: linear-gradient(135deg, #D4AF37 0%, #F0D77A 55%, #FAFAF5 100%);
+  --nav-border-glow: #2E2A22;
 
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-primary: #FAFAF5;
+  --text-secondary: #A8A29E;
+  --text-muted: #78716C;
 
   --font-main: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -44,8 +44,8 @@
   --radius-lg: 20px;
   --radius-full: 9999px;
 
-  --shadow-glow: 0 0 25px rgba(0, 242, 254, 0.25);
-  --shadow-card: 0 12px 35px -10px rgba(0, 0, 0, 0.7);
+  --shadow-glow: 0 0 25px rgba(212, 175, 55, 0.24);
+  --shadow-card: 0 12px 35px -10px rgba(0, 0, 0, 0.8);
 }
 
 /* 🔮 Theme: Nebula Violet */
@@ -147,18 +147,11 @@
 body {
   font-family: var(--font-main);
   background-color: var(--bg-primary);
+  background-image: none;
   color: var(--text-primary);
   min-height: 100vh;
   line-height: 1.5;
   overflow-x: hidden;
-  background-image: 
-    radial-gradient(circle at 12% 18%, var(--glow-primary) 0%, transparent 42%),
-    radial-gradient(circle at 88% 22%, var(--glow-secondary) 0%, transparent 40%),
-    radial-gradient(circle at 50% 85%, rgba(16, 185, 129, 0.1) 0%, transparent 48%),
-    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(180deg, var(--bg-primary) 0%, var(--bg-secondary) 100%);
-  background-size: auto, auto, auto, 28px 28px, auto;
-  background-attachment: fixed;
   transition: background-color 0.4s ease, color 0.4s ease;
 }
 
@@ -253,17 +246,17 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .btn-primary {
-  background: var(--gradient-main);
-  color: #030712;
+  background: var(--primary);
+  color: #111111;
   font-weight: 700;
   box-shadow: 0 4px 18px var(--glow-primary);
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
 .btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
   transform: translateY(-2px);
   box-shadow: 0 8px 25px var(--glow-primary), 0 0 35px var(--glow-primary);
-  filter: brightness(1.1);
 }
 
 .btn-primary:disabled {

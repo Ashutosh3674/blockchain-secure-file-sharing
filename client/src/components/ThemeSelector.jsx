@@ -4,10 +4,10 @@ import { Palette, Check } from 'lucide-react';
 const THEMES = [
   {
     id: 'cyber',
-    name: 'Cyber Cyan',
-    dotColor: '#00f2fe',
-    secondaryColor: '#3b82f6',
-    desc: 'Electric Blue & Cyberpunk Cyan',
+    name: 'Black + Gold',
+    dotColor: '#D4AF37',
+    secondaryColor: '#F0D77A',
+    desc: 'Rich Black, Dark Charcoal & Classic Gold',
   },
   {
     id: 'nebula',
