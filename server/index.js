@@ -184,6 +184,7 @@ if (fs.existsSync(clientDistPath)) {
     if (req.originalUrl.startsWith('/api')) {
       return next();
     }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(clientDistPath, 'index.html'));
   });
 } else {
