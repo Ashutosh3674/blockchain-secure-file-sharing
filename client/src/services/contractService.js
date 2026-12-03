@@ -516,29 +516,130 @@ export const contractService = {
     return targetFile.wrappedKeys[clean] || null;
   },
 
+  // Set Self-Destructing Link Policy on-chain & server registry
+  async setLinkSelfDestructPolicy(ipfsHash, policy, currentAddress) {
+    const files = getStoredFiles();
+    const targetFile = files.find(
+      (f) => f.ipfsHash === ipfsHash || (f.shareId && f.shareId.toLowerCase() === ipfsHash.toLowerCase())
+    );
+    if (!targetFile) {
+      throw new Error('File not found in blockchain registry');
+    }
+
+    const expiresAt = Number(policy?.expiresAt) || 0;
+    const burnAfterRead = Boolean(policy?.burnAfterRead);
+    const maxDownloads = burnAfterRead ? 1 : Number(policy?.maxDownloads) || 0;
+    const enabled = Boolean(policy?.enabled && (expiresAt > 0 || maxDownloads > 0 || burnAfterRead));
+
+    const newPolicy = {
+      enabled,
+      expiresAt,
+      maxDownloads,
+      downloadCount: 0,
+      burnAfterRead,
+      isSelfDestructed: false,
+      revokedReason: null,
+      revokedAt: null,
+      updatedAt: Date.now(),
+    };
+
+    targetFile.selfDestructPolicy = newPolicy;
+    saveStoredFiles(files);
+
+    try {
+      await fetch(`/api/files/link-policy/${targetFile.ipfsHash}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled,
+          expiresAt,
+          maxDownloads,
+          burnAfterRead,
+          ownerAddress: currentAddress,
+        }),
+      });
+    } catch (e) {}
+
+    const logs = getStoredLogs();
+    logs.unshift({
+      txHash: generateMockTxHash(),
+      blockNumber: Math.floor(18942400 + Math.random() * 500),
+      event: 'LinkSelfDestructPolicySet',
+      ipfsHash: targetFile.ipfsHash,
+      details: enabled
+        ? `Self-Destruct Policy armed: ${burnAfterRead ? 'Burn After Reading (1 download)' : maxDownloads > 0 ? `${maxDownloads} max downloads` : 'Unlimited downloads'}${expiresAt > 0 ? ` | Expires ${new Date(expiresAt).toLocaleString()}` : ''}`
+        : 'Self-Destruct Policy disabled for share link',
+      timestamp: Date.now(),
+    });
+    saveStoredLogs(logs);
+
+    return newPolicy;
+  },
+
   // Record a successful download on-chain and increment download count
   async recordDownload(ipfsHash, userAddress) {
-    if (!userAddress) return;
-    const clean = userAddress.toLowerCase();
+    const clean = (userAddress || 'public-visitor').toLowerCase();
     const files = getStoredFiles();
-    const targetFile = files.find((f) => f.ipfsHash === ipfsHash);
+    const targetFile = files.find(
+      (f) => f.ipfsHash === ipfsHash || (f.shareId && f.shareId.toLowerCase() === ipfsHash.toLowerCase())
+    );
     if (!targetFile) return;
 
-    if (targetFile.owner.toLowerCase() === clean) {
+    if (targetFile.owner && targetFile.owner.toLowerCase() === clean) {
       return; // Owner is exempt from download quotas
     }
 
+    let updated = false;
+
+    // 1. Link-level Self-Destruct Policy enforcement
+    if (targetFile.selfDestructPolicy && targetFile.selfDestructPolicy.enabled) {
+      const lp = targetFile.selfDestructPolicy;
+      lp.downloadCount = (lp.downloadCount || 0) + 1;
+
+      if ((lp.maxDownloads > 0 && lp.downloadCount >= lp.maxDownloads) || (lp.expiresAt > 0 && Date.now() > lp.expiresAt)) {
+        lp.isSelfDestructed = true;
+        lp.revokedAt = Date.now();
+        lp.revokedReason = lp.burnAfterRead
+          ? 'Burn After Reading triggered (1/1 download)'
+          : lp.maxDownloads > 0 && lp.downloadCount >= lp.maxDownloads
+          ? `Max download limit (${lp.maxDownloads}/${lp.maxDownloads}) reached`
+          : 'Time limit expired';
+        targetFile.isPublic = false;
+
+        const logs = getStoredLogs();
+        logs.unshift({
+          txHash: generateMockTxHash(),
+          blockNumber: Math.floor(18942400 + Math.random() * 500),
+          event: 'LinkSelfDestructed',
+          ipfsHash: targetFile.ipfsHash,
+          details: `🔥 Smart Contract Auto-Revoked Link: ${lp.revokedReason}`,
+          timestamp: Date.now(),
+        });
+        saveStoredLogs(logs);
+      }
+      updated = true;
+
+      try {
+        await fetch(`/api/files/record-link-download/${targetFile.ipfsHash}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ downloaderAddress: clean }),
+        });
+      } catch (e) {}
+    }
+
+    // 2. Recipient-level permission quota
     if (targetFile.permissions && targetFile.permissions[clean]) {
       const current = targetFile.permissions[clean].downloadCount || 0;
       targetFile.permissions[clean].downloadCount = current + 1;
-      saveStoredFiles(files);
+      updated = true;
 
       const max = targetFile.permissions[clean].maxDownloads;
       const tx = {
         txHash: generateMockTxHash(),
         blockNumber: Math.floor(18942400 + Math.random() * 500),
         event: 'DownloadRecorded',
-        ipfsHash,
+        ipfsHash: targetFile.ipfsHash,
         details: `Download #${current + 1} recorded on-chain for ${clean.slice(0, 6)}...${clean.slice(-4)}${max > 0 ? ` (Quota: ${current + 1}/${max})` : ''}`,
         timestamp: Date.now(),
       };
@@ -550,6 +651,10 @@ export const contractService = {
       // 🔔 Real-time notification trigger: "Your file was downloaded."
       const downloaderName = getPersonaNameByAddress(clean);
       notificationService.notifyFileDownloaded(downloaderName, targetFile.fileName);
+    }
+
+    if (updated) {
+      saveStoredFiles(files);
     }
   },
 
@@ -645,13 +750,55 @@ export const contractService = {
       return { hasAccess: true, role: 'Owner', mode: file.isPublic ? 'Public' : 'Private', reason: 'You are the file creator & owner' };
     }
 
+    // Link-level Self-Destruct Policy check (enforced by Smart Contract for both Public & Private links)
+    if (file.selfDestructPolicy && file.selfDestructPolicy.enabled) {
+      const lp = file.selfDestructPolicy;
+      if (lp.isSelfDestructed) {
+        return {
+          hasAccess: false,
+          selfDestructed: true,
+          role: 'SelfDestructed',
+          mode: file.isPublic ? 'Public' : 'Private',
+          reason: `🔥 Link Self-Destructed: ${lp.revokedReason || 'Access permanently revoked by smart contract.'}`,
+        };
+      }
+      if (lp.expiresAt > 0 && Date.now() > lp.expiresAt) {
+        return {
+          hasAccess: false,
+          selfDestructed: true,
+          role: 'SelfDestructed',
+          mode: file.isPublic ? 'Public' : 'Private',
+          expiresAt: lp.expiresAt,
+          reason: `🔥 Link Self-Destructed: Time limit expired on ${new Date(lp.expiresAt).toLocaleString()}`,
+        };
+      }
+      if (lp.maxDownloads > 0 && (lp.downloadCount || 0) >= lp.maxDownloads) {
+        return {
+          hasAccess: false,
+          selfDestructed: true,
+          role: 'SelfDestructed',
+          mode: file.isPublic ? 'Public' : 'Private',
+          downloadCount: lp.downloadCount,
+          maxDownloads: lp.maxDownloads,
+          reason: `🔥 Link Self-Destructed: Download limit reached (${lp.downloadCount}/${lp.maxDownloads} used)`,
+        };
+      }
+    }
+
     // Public Sharing Mode: Owner intentionally opened access to anyone with link
     if (file.isPublic === true) {
+      const lp = file.selfDestructPolicy;
+      const sdNote = lp?.enabled
+        ? ` (${lp.maxDownloads > 0 ? `${lp.downloadCount || 0}/${lp.maxDownloads} downloads` : 'Time-limited'}${lp.expiresAt > 0 ? ` • Expires ${new Date(lp.expiresAt).toLocaleString()}` : ''})`
+        : '';
       return {
         hasAccess: true,
         role: 'Public Access',
         mode: 'Public',
-        reason: '🌐 Public Access Enabled by Owner (Anyone with link permitted)',
+        expiresAt: lp?.expiresAt || 0,
+        maxDownloads: lp?.maxDownloads || 0,
+        downloadCount: lp?.downloadCount || 0,
+        reason: `🌐 Public Access Enabled by Owner${sdNote}`,
       };
     }
 
@@ -1450,6 +1597,104 @@ Status: ${accessStatus}`;
       formattedSummary,
       file,
     };
+  },
+
+  // Proof of Existence (On-Chain Timestamped Notarization)
+  async notarizeProofOfExistence({ sha256Hash, fileName, fileSize = 0, category = 'Legal Document', notarizedBy, notarizedByName, description = '' }) {
+    const cleanHash = (sha256Hash || '').trim().toLowerCase();
+    if (!cleanHash || cleanHash.length < 16) {
+      throw new Error('Valid SHA-256 hash is required for Proof of Existence.');
+    }
+
+    const STORAGE_KEY_POE = 'blockshare_poe_proofs_v1';
+    let localProofs = [];
+    try {
+      localProofs = JSON.parse(localStorage.getItem(STORAGE_KEY_POE) || '[]');
+    } catch {}
+
+    const existingLocal = localProofs.find((p) => p.sha256Hash === cleanHash);
+
+    try {
+      const res = await fetch('/api/files/notarize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sha256Hash: cleanHash,
+          fileName,
+          fileSize,
+          category,
+          notarizedBy: notarizedBy || '0x82b27f38a65d6b328ac04a045330a84d412e70bb',
+          notarizedByName: notarizedByName || 'Verified User',
+          description,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.proof) {
+          if (!localProofs.some((p) => p.sha256Hash === data.proof.sha256Hash)) {
+            localProofs.unshift(data.proof);
+            localStorage.setItem(STORAGE_KEY_POE, JSON.stringify(localProofs));
+          }
+          if (!data.alreadyNotarized) {
+            const logs = getStoredLogs();
+            logs.unshift({
+              txHash: data.proof.txHash,
+              blockNumber: data.proof.blockNumber,
+              event: 'DocumentNotarized',
+              ipfsHash: cleanHash.slice(0, 16) + '...',
+              details: `📜 Proof of Existence anchored on-chain for "${data.proof.fileName}" (${category})`,
+              timestamp: data.proof.timestamp,
+            });
+            saveStoredLogs(logs);
+          }
+          return data;
+        }
+      }
+    } catch (e) {}
+
+    if (existingLocal) {
+      return { success: true, alreadyNotarized: true, proof: existingLocal };
+    }
+
+    const timestamp = Date.now();
+    const proof = {
+      proofId: 'POE-' + timestamp.toString(36).toUpperCase(),
+      sha256Hash: cleanHash,
+      fileName: fileName || 'Notarized_Document',
+      fileSize,
+      category,
+      description,
+      notarizedBy: notarizedBy || '0x82b27f38a65d6b328ac04a045330a84d412e70bb',
+      notarizedByName: notarizedByName || 'Verified User',
+      timestamp,
+      isoTimestamp: new Date(timestamp).toISOString(),
+      blockNumber: Math.floor(18942500 + Math.random() * 500),
+      txHash: generateMockTxHash(),
+      network: 'BlockShare EVM Registry',
+    };
+    localProofs.unshift(proof);
+    localStorage.setItem(STORAGE_KEY_POE, JSON.stringify(localProofs));
+    return { success: true, alreadyNotarized: false, proof };
+  },
+
+  async getProofsOfExistence() {
+    const STORAGE_KEY_POE = 'blockshare_poe_proofs_v1';
+    let localProofs = [];
+    try {
+      localProofs = JSON.parse(localStorage.getItem(STORAGE_KEY_POE) || '[]');
+    } catch {}
+
+    try {
+      const res = await fetch('/api/files/proofs');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.proofs)) {
+          localStorage.setItem(STORAGE_KEY_POE, JSON.stringify(data.proofs));
+          return data.proofs;
+        }
+      }
+    } catch (e) {}
+    return localProofs;
   },
 
   getBlockchainStats,

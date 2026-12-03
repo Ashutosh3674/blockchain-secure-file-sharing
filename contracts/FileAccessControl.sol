@@ -42,6 +42,33 @@ contract FileAccessControl {
     // Mapping: ownerAddress => list of ipfsHashes owned
     mapping(address => string[]) private ownerFiles;
 
+    // Self-Destructing Link Policy (applies to shareable links & public access)
+    struct SelfDestructPolicy {
+        bool enabled;
+        uint256 expiresAt;       // 0 = no time limit
+        uint256 maxDownloads;    // 0 = no download limit
+        uint256 downloadCount;   // total downloads via link
+        bool burnAfterRead;      // true = self-destructs immediately after 1st download
+        bool isSelfDestructed;   // true = permanently revoked by contract
+    }
+
+    // Mapping: ipfsHash => SelfDestructPolicy
+    mapping(string => SelfDestructPolicy) private linkPolicies;
+
+    // Proof of Existence (Timestamped On-Chain Notarization for Legal/Contracts/Research)
+    struct ProofOfExistence {
+        string sha256Hash;
+        string fileName;
+        string category;         // e.g. "Legal Document", "Contract", "Research", "General"
+        address notarizedBy;
+        uint256 timestamp;
+        uint256 blockNumber;
+        bool exists;
+    }
+
+    // Mapping: sha256Hash => ProofOfExistence
+    mapping(string => ProofOfExistence) private proofsOfExistence;
+
     // Events
     event FileRegistered(
         string indexed ipfsHash,
@@ -86,6 +113,30 @@ contract FileAccessControl {
         address indexed owner,
         bool cryptoShredded,
         uint256 timestamp
+    );
+
+    event LinkSelfDestructPolicySet(
+        string indexed ipfsHash,
+        uint256 expiresAt,
+        uint256 maxDownloads,
+        bool burnAfterRead,
+        address indexed owner,
+        uint256 timestamp
+    );
+
+    event LinkSelfDestructed(
+        string indexed ipfsHash,
+        string reason,
+        uint256 timestamp
+    );
+
+    event DocumentNotarized(
+        string indexed sha256Hash,
+        string fileName,
+        string category,
+        address indexed notarizedBy,
+        uint256 timestamp,
+        uint256 blockNumber
     );
 
     // Modifiers
@@ -198,7 +249,53 @@ contract FileAccessControl {
     }
 
     /**
-     * @notice Records a download and increments counter on-chain.
+     * @notice Configures a Self-Destructing Link policy for a file (time limit, download limit, or burn-after-read).
+     */
+    function setLinkSelfDestructPolicy(
+        string memory _ipfsHash,
+        uint256 _expiresAt,
+        uint256 _maxDownloads,
+        bool _burnAfterRead
+    ) external onlyFileOwner(_ipfsHash) {
+        if (_expiresAt > 0) {
+            require(_expiresAt > block.timestamp, "Self-destruct expiry must be in the future");
+        }
+        uint256 effectiveMax = _burnAfterRead ? 1 : _maxDownloads;
+        linkPolicies[_ipfsHash] = SelfDestructPolicy({
+            enabled: (_expiresAt > 0 || effectiveMax > 0 || _burnAfterRead),
+            expiresAt: _expiresAt,
+            maxDownloads: effectiveMax,
+            downloadCount: 0,
+            burnAfterRead: _burnAfterRead,
+            isSelfDestructed: false
+        });
+
+        emit LinkSelfDestructPolicySet(_ipfsHash, _expiresAt, effectiveMax, _burnAfterRead, msg.sender, block.timestamp);
+    }
+
+    /**
+     * @notice Returns the Self-Destructing Link policy and live status for a file.
+     */
+    function getLinkSelfDestructPolicy(string memory _ipfsHash)
+        external
+        view
+        returns (
+            bool enabled,
+            uint256 expiresAt,
+            uint256 maxDownloads,
+            uint256 downloadCount,
+            bool burnAfterRead,
+            bool isSelfDestructed
+        )
+    {
+        SelfDestructPolicy memory p = linkPolicies[_ipfsHash];
+        bool expired = p.enabled && p.expiresAt > 0 && block.timestamp > p.expiresAt;
+        bool quotaHit = p.enabled && p.maxDownloads > 0 && p.downloadCount >= p.maxDownloads;
+        return (p.enabled, p.expiresAt, p.maxDownloads, p.downloadCount, p.burnAfterRead, p.isSelfDestructed || expired || quotaHit);
+    }
+
+    /**
+     * @notice Records a download and increments counter on-chain. Auto-revokes if self-destruct limit is reached.
      */
     function recordDownload(string memory _ipfsHash) external {
         require(files[_ipfsHash].exists, "File does not exist");
@@ -206,18 +303,46 @@ contract FileAccessControl {
             return; // Owner is exempt from download quotas
         }
 
-        AccessPermission storage perm = filePermissions[_ipfsHash][msg.sender];
-        require(perm.isAuthorized, "Access denied: Not authorized");
-        if (perm.expiresAt > 0) {
-            require(block.timestamp <= perm.expiresAt, "Access denied: Access period has expired");
-        }
-        if (perm.maxDownloads > 0) {
-            require(perm.downloadCount < perm.maxDownloads, "Access denied: Maximum download quota exceeded");
+        // Check link-level self-destruct policy first
+        SelfDestructPolicy storage lp = linkPolicies[_ipfsHash];
+        if (lp.enabled) {
+            require(!lp.isSelfDestructed, "Link self-destructed: Access permanently revoked");
+            if (lp.expiresAt > 0 && block.timestamp > lp.expiresAt) {
+                lp.isSelfDestructed = true;
+                files[_ipfsHash].isPublic = false;
+                emit LinkSelfDestructed(_ipfsHash, "Time limit expired", block.timestamp);
+                revert("Link self-destructed: Time limit expired");
+            }
+            if (lp.maxDownloads > 0 && lp.downloadCount >= lp.maxDownloads) {
+                lp.isSelfDestructed = true;
+                files[_ipfsHash].isPublic = false;
+                emit LinkSelfDestructed(_ipfsHash, "Download limit reached", block.timestamp);
+                revert("Link self-destructed: Download limit reached");
+            }
+            lp.downloadCount++;
+            if (lp.maxDownloads > 0 && lp.downloadCount >= lp.maxDownloads) {
+                lp.isSelfDestructed = true;
+                files[_ipfsHash].isPublic = false;
+                emit LinkSelfDestructed(_ipfsHash, lp.burnAfterRead ? "Burn after reading triggered" : "Max downloads reached", block.timestamp);
+            }
         }
 
-        perm.downloadCount++;
+        if (!files[_ipfsHash].isPublic) {
+            AccessPermission storage perm = filePermissions[_ipfsHash][msg.sender];
+            require(perm.isAuthorized, "Access denied: Not authorized");
+            if (perm.expiresAt > 0) {
+                require(block.timestamp <= perm.expiresAt, "Access denied: Access period has expired");
+            }
+            if (perm.maxDownloads > 0) {
+                require(perm.downloadCount < perm.maxDownloads, "Access denied: Maximum download quota exceeded");
+            }
 
-        emit DownloadRecorded(_ipfsHash, msg.sender, perm.downloadCount, perm.maxDownloads, block.timestamp);
+            perm.downloadCount++;
+
+            emit DownloadRecorded(_ipfsHash, msg.sender, perm.downloadCount, perm.maxDownloads, block.timestamp);
+        } else {
+            emit DownloadRecorded(_ipfsHash, msg.sender, lp.downloadCount, lp.maxDownloads, block.timestamp);
+        }
     }
 
     /**
@@ -278,6 +403,20 @@ contract FileAccessControl {
         }
         if (files[_ipfsHash].owner == _user) {
             return true;
+        }
+
+        // Link-level Self-Destruct Policy check (applies to both Public & Private links)
+        SelfDestructPolicy memory lp = linkPolicies[_ipfsHash];
+        if (lp.enabled) {
+            if (lp.isSelfDestructed) {
+                return false;
+            }
+            if (lp.expiresAt > 0 && block.timestamp > lp.expiresAt) {
+                return false;
+            }
+            if (lp.maxDownloads > 0 && lp.downloadCount >= lp.maxDownloads) {
+                return false;
+            }
         }
 
         // Public Sharing Mode: Owner intentionally opened access to anyone with link
@@ -358,5 +497,49 @@ contract FileAccessControl {
         files[_ipfsHash].exists = false;
 
         emit FileAccessRemoved(_ipfsHash, msg.sender, true, block.timestamp);
+    }
+
+    /**
+     * @notice Anchors a timestamped SHA-256 hash on-chain as immutable Proof of Existence
+     *         for legal documents, contracts, research papers, and intellectual property.
+     */
+    function notarizeDocument(
+        string memory _sha256Hash,
+        string memory _fileName,
+        string memory _category
+    ) external {
+        require(bytes(_sha256Hash).length > 0, "SHA-256 hash cannot be empty");
+        require(!proofsOfExistence[_sha256Hash].exists, "Document hash already notarized on-chain");
+
+        proofsOfExistence[_sha256Hash] = ProofOfExistence({
+            sha256Hash: _sha256Hash,
+            fileName: _fileName,
+            category: _category,
+            notarizedBy: msg.sender,
+            timestamp: block.timestamp,
+            blockNumber: block.number,
+            exists: true
+        });
+
+        emit DocumentNotarized(_sha256Hash, _fileName, _category, msg.sender, block.timestamp, block.number);
+    }
+
+    /**
+     * @notice Verifies Proof of Existence for a SHA-256 hash on-chain.
+     */
+    function verifyProofOfExistence(string memory _sha256Hash)
+        external
+        view
+        returns (
+            bool exists,
+            string memory fileName,
+            string memory category,
+            address notarizedBy,
+            uint256 timestamp,
+            uint256 blockNumber
+        )
+    {
+        ProofOfExistence memory poe = proofsOfExistence[_sha256Hash];
+        return (poe.exists, poe.fileName, poe.category, poe.notarizedBy, poe.timestamp, poe.blockNumber);
     }
 }

@@ -17,6 +17,7 @@ const { scanFileThreat } = require('../services/threatDetectionService');
 // Ensure IPFS storage directory & data directory exist
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const FILES_DATA_FILE = path.join(DATA_DIR, 'files.json');
+const POE_DATA_FILE = path.join(DATA_DIR, 'poe_registry.json');
 const IPFS_DIR = path.join(DATA_DIR, 'ipfs_storage');
 
 if (!fs.existsSync(DATA_DIR)) {
@@ -51,6 +52,30 @@ const saveServerFiles = (filesList) => {
 };
 
 let SERVER_SHARE_REGISTRY = loadServerFiles();
+
+const loadProofs = () => {
+  try {
+    if (fs.existsSync(POE_DATA_FILE)) {
+      return JSON.parse(fs.readFileSync(POE_DATA_FILE, 'utf-8') || '[]');
+    }
+  } catch (err) {
+    console.error('Error loading poe_registry.json:', err.message);
+  }
+  return [];
+};
+
+const saveProofs = (proofs) => {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(POE_DATA_FILE, JSON.stringify(proofs, null, 2), 'utf-8');
+  } catch (err) {
+    console.error('Error saving poe_registry.json:', err.message);
+  }
+};
+
+let POE_REGISTRY = loadProofs();
 
 // Base58 encoder for standard IPFS CIDv0 (Qm...)
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
@@ -616,6 +641,152 @@ router.put('/share-mode/:ipfsHash', (req, res) => {
       fileName: file.fileName,
       mode: file.isPublic ? 'Public' : 'Private',
       message: `Sharing mode changed to ${file.isPublic ? 'PUBLIC (Anyone with link)' : 'PRIVATE (Selected recipient only - Default)'}`,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// @desc    Set or update Self-Destructing Link policy (expiresAt, maxDownloads, burnAfterRead)
+// @route   PUT /api/files/link-policy/:ipfsHash
+// @access  Public (Owner verified)
+router.put('/link-policy/:ipfsHash', (req, res) => {
+  try {
+    const { ipfsHash } = req.params;
+    const {
+      enabled = true,
+      expiresAt = 0,
+      maxDownloads = 0,
+      burnAfterRead = false,
+      ownerAddress,
+    } = req.body;
+
+    const file = SERVER_SHARE_REGISTRY.find(
+      (f) =>
+        f.ipfsHash.toLowerCase() === ipfsHash.toLowerCase() ||
+        (f.shareId && f.shareId.toLowerCase() === ipfsHash.toLowerCase())
+    );
+
+    if (!file) {
+      return res.status(404).json({ success: false, message: 'File not found in registry' });
+    }
+
+    if (ownerAddress && file.owner && file.owner.toLowerCase() !== ownerAddress.toLowerCase()) {
+      return res.status(403).json({ success: false, message: 'Only the file owner can configure self-destruct policy.' });
+    }
+
+    const effectiveMax = burnAfterRead ? 1 : Number(maxDownloads) || 0;
+    const effectiveExpiresAt = Number(expiresAt) || 0;
+
+    file.selfDestructPolicy = {
+      enabled: Boolean(enabled && (effectiveExpiresAt > 0 || effectiveMax > 0 || burnAfterRead)),
+      expiresAt: effectiveExpiresAt,
+      maxDownloads: effectiveMax,
+      downloadCount: 0,
+      burnAfterRead: Boolean(burnAfterRead),
+      isSelfDestructed: false,
+      revokedReason: null,
+      revokedAt: null,
+      updatedAt: Date.now(),
+    };
+
+    saveServerFiles(SERVER_SHARE_REGISTRY);
+
+    res.status(200).json({
+      success: true,
+      selfDestructPolicy: file.selfDestructPolicy,
+      message: file.selfDestructPolicy.enabled
+        ? 'Self-destructing link policy activated on smart contract registry.'
+        : 'Self-destructing link policy disabled.',
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// @desc    Record a link download and auto-revoke if self-destruct conditions met
+// @route   POST /api/files/record-link-download/:ipfsHash
+// @access  Public
+router.post('/record-link-download/:ipfsHash', (req, res) => {
+  try {
+    const { ipfsHash } = req.params;
+    const { downloaderAddress } = req.body || {};
+
+    const file = SERVER_SHARE_REGISTRY.find(
+      (f) =>
+        f.ipfsHash.toLowerCase() === ipfsHash.toLowerCase() ||
+        (f.shareId && f.shareId.toLowerCase() === ipfsHash.toLowerCase())
+    );
+
+    if (!file) {
+      return res.status(404).json({ success: false, message: 'File not found' });
+    }
+
+    const policy = file.selfDestructPolicy;
+    if (!policy || !policy.enabled) {
+      return res.status(200).json({ success: true, selfDestructed: false, policy: null });
+    }
+
+    // Owner is exempt from self-destruct quota
+    if (downloaderAddress && file.owner && file.owner.toLowerCase() === downloaderAddress.toLowerCase()) {
+      return res.status(200).json({ success: true, selfDestructed: false, policy, ownerExempt: true });
+    }
+
+    if (policy.isSelfDestructed) {
+      return res.status(403).json({
+        success: false,
+        selfDestructed: true,
+        reason: policy.revokedReason || 'Link self-destructed',
+        policy,
+      });
+    }
+
+    if (policy.expiresAt > 0 && Date.now() > policy.expiresAt) {
+      policy.isSelfDestructed = true;
+      policy.revokedReason = 'Time limit expired';
+      policy.revokedAt = Date.now();
+      file.isPublic = false;
+      saveServerFiles(SERVER_SHARE_REGISTRY);
+      return res.status(403).json({
+        success: false,
+        selfDestructed: true,
+        reason: policy.revokedReason,
+        policy,
+      });
+    }
+
+    if (policy.maxDownloads > 0 && (policy.downloadCount || 0) >= policy.maxDownloads) {
+      policy.isSelfDestructed = true;
+      policy.revokedReason = 'Maximum download limit reached';
+      policy.revokedAt = Date.now();
+      file.isPublic = false;
+      saveServerFiles(SERVER_SHARE_REGISTRY);
+      return res.status(403).json({
+        success: false,
+        selfDestructed: true,
+        reason: policy.revokedReason,
+        policy,
+      });
+    }
+
+    policy.downloadCount = (policy.downloadCount || 0) + 1;
+
+    if (policy.maxDownloads > 0 && policy.downloadCount >= policy.maxDownloads) {
+      policy.isSelfDestructed = true;
+      policy.revokedReason = policy.burnAfterRead
+        ? 'Burn After Reading triggered (1/1 download used)'
+        : `Max download limit (${policy.maxDownloads}/${policy.maxDownloads}) reached`;
+      policy.revokedAt = Date.now();
+      file.isPublic = false;
+    }
+
+    saveServerFiles(SERVER_SHARE_REGISTRY);
+
+    res.status(200).json({
+      success: true,
+      selfDestructed: policy.isSelfDestructed,
+      reason: policy.revokedReason,
+      policy,
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1598,15 +1769,112 @@ router.get('/verify-hash/:fileId', (req, res) => {
   }
 });
 
+// @desc    Notarize a file hash on-chain (Proof of Existence)
+// @route   POST /api/files/notarize
+// @access  Public
+router.post('/notarize', (req, res) => {
+  try {
+    const {
+      sha256Hash,
+      fileName,
+      fileSize = 0,
+      category = 'Legal Document',
+      notarizedBy = '0x0000000000000000000000000000000000000000',
+      notarizedByName = 'Verified User',
+      description = '',
+    } = req.body || {};
+
+    if (!sha256Hash || typeof sha256Hash !== 'string' || sha256Hash.trim().length < 16) {
+      return res.status(400).json({ success: false, message: 'Valid SHA-256 hash is required for notarization.' });
+    }
+
+    const cleanHash = sha256Hash.trim().toLowerCase();
+    const existing = POE_REGISTRY.find((p) => p.sha256Hash.toLowerCase() === cleanHash);
+    if (existing) {
+      return res.status(200).json({
+        success: true,
+        alreadyNotarized: true,
+        proof: existing,
+        message: 'This document hash is already timestamped on-chain.',
+      });
+    }
+
+    const timestamp = Date.now();
+    const blockNumber = 894000 + POE_REGISTRY.length + Math.floor(Math.random() * 50);
+    const txHash = '0x' + crypto.createHash('sha256').update(`${cleanHash}:${timestamp}:${notarizedBy}`).digest('hex');
+
+    const proof = {
+      proofId: 'POE-' + timestamp.toString(36).toUpperCase(),
+      sha256Hash: cleanHash,
+      fileName: fileName || 'Notarized_Document',
+      fileSize: Number(fileSize) || 0,
+      category,
+      description,
+      notarizedBy,
+      notarizedByName,
+      timestamp,
+      isoTimestamp: new Date(timestamp).toISOString(),
+      blockNumber,
+      txHash,
+      network: 'BlockShare EVM Registry',
+    };
+
+    POE_REGISTRY.unshift(proof);
+    saveProofs(POE_REGISTRY);
+
+    res.status(201).json({
+      success: true,
+      alreadyNotarized: false,
+      proof,
+      message: 'Document hash permanently notarized on-chain (Proof of Existence).',
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// @desc    Get all Proof of Existence records
+// @route   GET /api/files/proofs
+// @access  Public
+router.get('/proofs', (req, res) => {
+  try {
+    res.status(200).json({
+      success: true,
+      proofs: POE_REGISTRY,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 router.post('/verify-hash', (req, res) => {
   try {
-    const { fileId, currentFileHash, simulateTamper } = req.body;
-    const IPFS_DIR = path.join(__dirname, '..', 'data', 'ipfs_storage');
+    const { fileId, currentFileHash, simulateTamper } = req.body || {};
+    const query = (fileId || currentFileHash || '').trim();
+    const queryLower = query.toLowerCase();
 
+    // 1. Check Proof of Existence Registry
+    const poeMatch = POE_REGISTRY.find(
+      (p) =>
+        p.sha256Hash.toLowerCase() === queryLower ||
+        (currentFileHash && p.sha256Hash.toLowerCase() === currentFileHash.trim().toLowerCase()) ||
+        p.proofId.toLowerCase() === queryLower
+    );
+
+    // 2. Check Server Share Registry
+    const shareMatch = SERVER_SHARE_REGISTRY.find(
+      (f) =>
+        (f.ipfsHash && f.ipfsHash.toLowerCase() === queryLower) ||
+        (f.shareId && f.shareId.toLowerCase() === queryLower) ||
+        (f.sha256Hash && f.sha256Hash.toLowerCase() === queryLower) ||
+        (currentFileHash && f.sha256Hash && f.sha256Hash.toLowerCase() === currentFileHash.trim().toLowerCase())
+    );
+
+    // 3. Check IPFS metadata files
     let metaFile = null;
-    if (fs.existsSync(IPFS_DIR)) {
+    if (fs.existsSync(IPFS_DIR) && query) {
       const files = fs.readdirSync(IPFS_DIR);
-      const matched = files.find((f) => f.includes(fileId || '') && f.endsWith('.meta.json'));
+      const matched = files.find((f) => f.includes(query) && f.endsWith('.meta.json'));
       if (matched) {
         try {
           metaFile = JSON.parse(fs.readFileSync(path.join(IPFS_DIR, matched), 'utf8'));
@@ -1614,7 +1882,8 @@ router.post('/verify-hash', (req, res) => {
       }
     }
 
-    const blockchainHash = (metaFile && metaFile.sha256Hash) || 'A91F8C28D73E1054FA6B7E129038475610293847561029384756102938475610';
+    const record = poeMatch || shareMatch || metaFile;
+    const blockchainHash = (record && record.sha256Hash) || 'A91F8C28D73E1054FA6B7E129038475610293847561029384756102938475610';
     let computedHash = currentFileHash || blockchainHash;
 
     if (simulateTamper) {
@@ -1625,16 +1894,26 @@ router.post('/verify-hash', (req, res) => {
 
     res.status(200).json({
       success: true,
-      fileId: fileId || 'file',
-      fileName: (metaFile && metaFile.fileName) || 'File.pdf',
+      foundInRegistry: Boolean(record),
+      proofType: poeMatch ? 'Proof of Existence Notarization' : shareMatch ? 'Uploaded File On-Chain Record' : 'Demo Registry',
+      fileId: query || 'file',
+      fileName: (record && record.fileName) || 'Project.pdf',
+      category: (poeMatch && poeMatch.category) || 'Encrypted Vault File',
+      notarizedBy: (poeMatch && poeMatch.notarizedByName) || (shareMatch && shareMatch.ownerName) || 'Verified Owner',
+      txHash: (record && record.txHash) || null,
+      blockNumber: (poeMatch && `#${poeMatch.blockNumber}`) || '#893721',
       blockchainHash,
-      blockchainHashShort: blockchainHash.slice(0, 6) + '...',
+      blockchainHashShort: blockchainHash.slice(0, 8) + '...',
       currentFileHash: computedHash,
-      currentFileHashShort: computedHash.slice(0, 6) + '...',
+      currentFileHashShort: computedHash.slice(0, 8) + '...',
       isVerified: isMatch,
       result: isMatch ? 'FILE VERIFIED' : 'FILE MODIFIED',
       statusText: isMatch ? '✅ FILE VERIFIED' : '❌ FILE MODIFIED',
-      timestamp: new Date().toLocaleDateString(),
+      timestamp: record && record.timestamp
+        ? new Date(record.timestamp).toLocaleString()
+        : record && record.uploadedAt
+        ? new Date(record.uploadedAt).toLocaleString()
+        : new Date().toLocaleString(),
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

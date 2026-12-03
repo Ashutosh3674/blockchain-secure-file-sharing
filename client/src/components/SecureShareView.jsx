@@ -749,36 +749,56 @@ export const SecureShareView = ({
               }
 
               return (
-                <button
-                  className="btn btn-primary"
-                  onClick={handleDownloadAndDecrypt}
-                  disabled={isDownloading}
-                  style={{
-                    fontSize: '0.95rem',
-                    padding: '0.7rem 1.6rem',
-                    background: 'linear-gradient(135deg, var(--accent-emerald) 0%, #059669 100%)',
-                    borderColor: 'var(--accent-emerald)',
-                    boxShadow: '0 0 20px rgba(16, 185, 129, 0.35)',
-                  }}
-                >
-                  {isDownloading ? (
-                    <>
-                      <div className="pulse-dot" style={{ width: '12px', height: '12px', background: '#fff' }}></div>
-                      <span>
-                        {downloadStep === 'ipfs' && 'Fetching IPFS Ciphertext...'}
-                        {downloadStep === 'key' && 'Unwrapping AES-256 Key...'}
-                        {downloadStep === 'decrypting' && 'Decrypting File...'}
-                        {downloadStep === 'recording' && 'Incrementing Ledger...'}
-                        {downloadStep === 'done' && 'Downloaded!'}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <Download size={18} />
-                      <span>Decrypt & Download File</span>
-                    </>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', alignItems: 'flex-end' }}>
+                  {file?.selfDestructPolicy?.enabled && (
+                    <div style={{
+                      fontSize: '0.75rem',
+                      padding: '0.35rem 0.7rem',
+                      borderRadius: '6px',
+                      background: 'rgba(244, 63, 94, 0.12)',
+                      border: '1px solid rgba(244, 63, 94, 0.35)',
+                      color: '#fda4af',
+                      fontWeight: 600,
+                    }}>
+                      🔥 Self-Destruct Link: {file.selfDestructPolicy.maxDownloads > 0
+                        ? `${Math.max(0, file.selfDestructPolicy.maxDownloads - (file.selfDestructPolicy.downloadCount || 0))} of ${file.selfDestructPolicy.maxDownloads} downloads left`
+                        : 'Time-limited'}
+                      {file.selfDestructPolicy.expiresAt > 0
+                        ? ` • Expires ${new Date(file.selfDestructPolicy.expiresAt).toLocaleString()}`
+                        : ''}
+                    </div>
                   )}
-                </button>
+                  <button
+                    className="btn btn-primary"
+                    onClick={handleDownloadAndDecrypt}
+                    disabled={isDownloading}
+                    style={{
+                      fontSize: '0.95rem',
+                      padding: '0.7rem 1.6rem',
+                      background: 'linear-gradient(135deg, var(--accent-emerald) 0%, #059669 100%)',
+                      borderColor: 'var(--accent-emerald)',
+                      boxShadow: '0 0 20px rgba(16, 185, 129, 0.35)',
+                    }}
+                  >
+                    {isDownloading ? (
+                      <>
+                        <div className="pulse-dot" style={{ width: '12px', height: '12px', background: '#fff' }}></div>
+                        <span>
+                          {downloadStep === 'ipfs' && 'Fetching IPFS Ciphertext...'}
+                          {downloadStep === 'key' && 'Unwrapping AES-256 Key...'}
+                          {downloadStep === 'decrypting' && 'Decrypting File...'}
+                          {downloadStep === 'recording' && 'Incrementing Ledger...'}
+                          {downloadStep === 'done' && 'Downloaded!'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Download size={18} />
+                        <span>Decrypt & Download File</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               );
             })()
           ) : (

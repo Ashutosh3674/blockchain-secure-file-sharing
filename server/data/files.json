@@ -1,5 +1,73 @@
 [
   {
+    "shareId": "a004a641",
+    "ipfsHash": "QmZ7J437kUKZ4NwM987L3d6pdY2sPAQkWUx6n77fi94kYe",
+    "fileName": "Project_Report.pdf",
+    "fileType": "application/pdf",
+    "fileSize": 860,
+    "isPublic": false,
+    "status": "active",
+    "sha256Hash": "a004a641da1f4f4967e564f5c40ff032147eaa572be0802cc0a4419e18c3ea4f",
+    "owner": "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc",
+    "ownerName": "Ashutosh",
+    "uploadedAt": 1796297092542,
+    "authorizedRecipients": [],
+    "permissions": {},
+    "threatLevel": "Safe",
+    "threatScore": 25,
+    "threatAnalysis": {
+      "level": "Safe",
+      "score": 25,
+      "badgeColor": "#10b981",
+      "verdict": "File is clean, verified, and safe for decentralized sharing.",
+      "recommendation": "Proceed with AES-256-GCM encryption and IPFS decentralized storage.",
+      "aiSummary": "AI Threat Engine evaluated 14 security vectors across MIME headers, magic bytes, payload patterns, and Shannon entropy (4.83). Zero threats detected. File certified Safe (Score: 25/100).",
+      "entropy": 4.83,
+      "magicBytes": "3D3D3D3D3D3D3D3D",
+      "detectedType": "UNKNOWN",
+      "stats": {
+        "criticalCount": 0,
+        "warningCount": 1,
+        "passCount": 1,
+        "totalFindings": 2
+      },
+      "findings": [
+        {
+          "vector": "Header / Magic Bytes",
+          "severity": "warning",
+          "title": "Non-Standard PDF Header",
+          "desc": "PDF file lacks standard %PDF- magic byte signature."
+        },
+        {
+          "vector": "Entropy Analysis",
+          "severity": "pass",
+          "title": "Entropy Normal",
+          "desc": "File entropy (4.83 / 8.0) is within standard distribution for .pdf."
+        }
+      ],
+      "scannedAt": "2026-12-03T11:24:44.184Z",
+      "verifiedByServer": true
+    },
+    "folderId": null,
+    "linkPassword": null,
+    "wrappedKeys": {},
+    "encryptionKey": "LA78TYthU6Co5IaeGeP92Wqetc0zgO3ePG5R51Rh8y0=",
+    "iv": [
+      214,
+      131,
+      231,
+      63,
+      145,
+      180,
+      51,
+      27,
+      31,
+      151,
+      122,
+      165
+    ]
+  },
+  {
     "shareId": "c7e21e28",
     "ipfsHash": "QmbnupaXuErvjneBewwcpgFoMe5dTYQmcgyVxdMH7kSryk",
     "fileName": "Project_Report.pdf",

@@ -453,6 +453,24 @@ export const FileShareManager = ({ onShowToast }) => {
     }
   };
 
+  const handleClearRootVault = async () => {
+    const rootFiles = activeFiles.filter((f) => !f.folderId);
+    if (rootFiles.length === 0) {
+      if (onShowToast) onShowToast('Root Vault is already empty.', 'info');
+      return;
+    }
+    if (!confirm(`Move all ${rootFiles.length} file(s) from Root Vault to Trash?`)) return;
+    try {
+      for (const f of rootFiles) {
+        await contractService.trashFile(f.ipfsHash);
+      }
+      if (onShowToast) onShowToast(`Moved ${rootFiles.length} file(s) from Root Vault to Trash.`);
+      await refreshData();
+    } catch (err) {
+      if (onShowToast) onShowToast(err.message, 'error');
+    }
+  };
+
   const handleCreateFolder = async (e) => {
     if (e) e.preventDefault();
     if (!newFolderName.trim()) return;
@@ -1369,16 +1387,37 @@ export const FileShareManager = ({ onShowToast }) => {
                 )}
               </div>
 
-              {/* + New Folder Button */}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setIsFolderModalOpen(true)}
-                style={{ fontSize: '0.78rem', padding: '0.35rem 0.8rem', borderColor: 'rgba(0, 242, 254, 0.4)', color: 'var(--accent-cyan)' }}
-              >
-                <FolderPlus size={14} />
-                <span>+ New Folder</span>
-              </button>
+              {/* Root Vault Actions: Clear Root Files & + New Folder */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {!currentFolderId && activeFiles.some((f) => !f.folderId) && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleClearRootVault}
+                    style={{
+                      fontSize: '0.78rem',
+                      padding: '0.35rem 0.8rem',
+                      borderColor: 'rgba(244, 63, 94, 0.45)',
+                      color: '#fda4af',
+                      background: 'rgba(244, 63, 94, 0.08)',
+                    }}
+                    title="Move all files in Root Vault to Trash"
+                  >
+                    <Trash2 size={14} />
+                    <span>Delete Root Files ({activeFiles.filter((f) => !f.folderId).length})</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setIsFolderModalOpen(true)}
+                  style={{ fontSize: '0.78rem', padding: '0.35rem 0.8rem', borderColor: 'rgba(0, 242, 254, 0.4)', color: 'var(--accent-cyan)' }}
+                >
+                  <FolderPlus size={14} />
+                  <span>+ New Folder</span>
+                </button>
+              </div>
             </div>
 
             {/* Folder Cards List */}
@@ -1572,76 +1611,6 @@ export const FileShareManager = ({ onShowToast }) => {
               </div>
             </div>
           </div>
-
-          {/* PROJECT PRESENTATION SPOTLIGHT BANNER: Decentralized Deletion vs Crypto-Shredding */}
-          {showDeletionSpotlight && (
-            <div
-              style={{
-                background: 'linear-gradient(135deg, rgba(244, 63, 94, 0.08) 0%, rgba(139, 92, 246, 0.08) 100%)',
-                border: '1px solid rgba(244, 63, 94, 0.3)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '0.9rem 1.15rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: '0.85rem',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '8px',
-                    background: 'rgba(244, 63, 94, 0.15)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#fb7185',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Trash2 size={18} />
-                </div>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#fda4af' }}>
-                      🎓 Project Presentation Key Topic: "Application Access Removed" vs "All Copies Physically Destroyed"
-                    </span>
-                    <span className="badge badge-rose" style={{ fontSize: '0.68rem' }}>
-                      Decentralized Storage Reality
-                    </span>
-                  </div>
-                  <p style={{ margin: '0.2rem 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    In IPFS, external peers may retain cached ciphertext. Our solution: <strong>Smart Contract Revocation + AES-256 Crypto-Shredding</strong> renders all external blocks mathematically unrecoverable ($2^{256}$ entropy white noise)!
-                  </p>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    const sample = files.find(f => f.owner.toLowerCase() === activePersona.address.toLowerCase()) || files[0];
-                    if (sample) setDeleteModalFile(sample);
-                  }}
-                  style={{ fontSize: '0.76rem', padding: '0.35rem 0.8rem', color: '#fda4af', borderColor: 'rgba(244, 63, 94, 0.4)' }}
-                >
-                  <span>Interactive Deletion Pipeline Demo</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowDeletionSpotlight(false)}
-                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1rem', padding: '0 4px' }}
-                  title="Dismiss banner"
-                >
-                  &times;
-                </button>
-              </div>
-            </div>
-          )}
 
           {displayedFiles.length === 0 ? (
             <div className="glass-panel" style={{ textAlign: 'center', padding: '3.5rem 1.5rem', color: 'var(--text-muted)' }}>
@@ -1841,6 +1810,24 @@ export const FileShareManager = ({ onShowToast }) => {
                               title="Private Sharing Mode (Default): Only explicitly authorized recipient wallets can access"
                             >
                               🔒 Private (Default)
+                            </span>
+                          )}
+
+                          {file.selfDestructPolicy?.enabled && (
+                            <span
+                              className="badge"
+                              style={{
+                                fontSize: '0.72rem',
+                                padding: '0.2rem 0.6rem',
+                                background: file.selfDestructPolicy.isSelfDestructed ? 'rgba(244, 63, 94, 0.2)' : 'rgba(245, 158, 11, 0.16)',
+                                color: file.selfDestructPolicy.isSelfDestructed ? '#fda4af' : '#fcd34d',
+                                border: `1px solid ${file.selfDestructPolicy.isSelfDestructed ? 'rgba(244, 63, 94, 0.45)' : 'rgba(245, 158, 11, 0.4)'}`,
+                              }}
+                              title="Smart Contract Self-Destructing Link Policy"
+                            >
+                              {file.selfDestructPolicy.isSelfDestructed
+                                ? '💥 Self-Destructed'
+                                : `🔥 Self-Destruct (${file.selfDestructPolicy.maxDownloads > 0 ? `${file.selfDestructPolicy.downloadCount || 0}/${file.selfDestructPolicy.maxDownloads} dl` : 'Timed'})`}
                             </span>
                           )}
                         </div>
@@ -2202,7 +2189,7 @@ export const FileShareManager = ({ onShowToast }) => {
                         <span>Trash</span>
                       </button>
 
-                      {/* [Permanent Crypto-Shred Delete] */}
+                      {/* [Permanent Delete / Crypto-Shred] */}
                       <button
                         className="btn btn-secondary"
                         onClick={() => handleDeleteFile(file)}
@@ -2217,7 +2204,7 @@ export const FileShareManager = ({ onShowToast }) => {
                         }}
                       >
                         <ShieldAlert size={14} color="#f43f5e" />
-                        <span>Crypto-Shred</span>
+                        <span>Delete</span>
                       </button>
 
                       {/* [🧾 Metadata] */}

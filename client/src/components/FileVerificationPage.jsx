@@ -18,7 +18,12 @@ import {
   Cpu,
   Sparkles,
   Layers,
+  Award,
+  Clock,
+  Download,
 } from 'lucide-react';
+import { contractService } from '../services/contractService';
+import { useAuth } from '../context/AuthContext';
 
 /**
  * 🔎 FileVerificationPage.jsx
@@ -44,11 +49,107 @@ import {
  *        ❌ FILE MODIFIED
  */
 export const FileVerificationPage = ({ onNavigateHome, onShowToast }) => {
+  const { user } = useAuth();
   const [fileIdInput, setFileIdInput] = useState('101');
   const [loading, setLoading] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
   const [simulateTamper, setSimulateTamper] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState(null);
+
+  // Proof of Existence (PoE) State
+  const [poeCategory, setPoeCategory] = useState('Legal Document');
+  const [poeDescription, setPoeDescription] = useState('');
+  const [poePendingFile, setPoePendingFile] = useState(null); // { fileName, fileSize, sha256Hash }
+  const [isNotarizing, setIsNotarizing] = useState(false);
+  const [poeProofs, setPoeProofs] = useState([]);
+  const [activeProofCert, setActiveProofCert] = useState(null);
+
+  useEffect(() => {
+    contractService.getProofsOfExistence().then((list) => {
+      if (Array.isArray(list)) setPoeProofs(list);
+    });
+  }, []);
+
+  const handlePoeFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const buffer = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', buffer);
+      const hashArray = Array.from(new Uint8Array(digest));
+      const sha256Hash = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('').toLowerCase();
+      setPoePendingFile({ fileName: file.name, fileSize: file.size, sha256Hash });
+      if (onShowToast) onShowToast(`Computed SHA-256 fingerprint for "${file.name}"`, 'info');
+    } catch (err) {
+      if (onShowToast) onShowToast('Failed to hash file: ' + err.message, 'error');
+    }
+  };
+
+  const handleNotarizeDocument = async () => {
+    if (!poePendingFile) return;
+    setIsNotarizing(true);
+    try {
+      const res = await contractService.notarizeProofOfExistence({
+        sha256Hash: poePendingFile.sha256Hash,
+        fileName: poePendingFile.fileName,
+        fileSize: poePendingFile.fileSize,
+        category: poeCategory,
+        notarizedBy: user?.walletAddress || '0x82b27f38a65d6b328ac04a045330a84d412e70bb',
+        notarizedByName: user?.name || 'Verified Owner',
+        description: poeDescription,
+      });
+      if (res?.proof) {
+        setActiveProofCert(res.proof);
+        const updated = await contractService.getProofsOfExistence();
+        setPoeProofs(updated);
+        setFileIdInput(res.proof.sha256Hash);
+        fetchVerification(res.proof.sha256Hash, false);
+        if (onShowToast) {
+          onShowToast(
+            res.alreadyNotarized
+              ? 'This document already has an immutable Proof of Existence on-chain!'
+              : '📜 Proof of Existence anchored on-chain with immutable timestamp!',
+            'success'
+          );
+        }
+      }
+    } catch (err) {
+      if (onShowToast) onShowToast(err.message, 'error');
+    } finally {
+      setIsNotarizing(false);
+    }
+  };
+
+  const handleDownloadCertificate = (proof) => {
+    if (!proof) return;
+    const certText = `============================================================
+      BLOCKSHARE ON-CHAIN PROOF OF EXISTENCE CERTIFICATE
+============================================================
+Proof ID        : ${proof.proofId}
+Document Name   : ${proof.fileName}
+Category        : ${proof.category}
+SHA-256 Hash    : ${proof.sha256Hash}
+Timestamp (UTC) : ${proof.isoTimestamp || new Date(proof.timestamp).toISOString()}
+Block Number    : #${proof.blockNumber}
+Tx Hash         : ${proof.txHash}
+Notarized By    : ${proof.notarizedByName} (${proof.notarizedBy})
+Network         : ${proof.network || 'BlockShare EVM Registry'}
+============================================================
+This cryptographic receipt proves that the above SHA-256
+digest existed at the recorded block timestamp and has not
+been altered.
+============================================================`;
+    const blob = new Blob([certText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ProofOfExistence_${proof.proofId}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    if (onShowToast) onShowToast('Proof of Existence Certificate downloaded!', 'success');
+  };
 
   // File integrity state
   const [verificationData, setVerificationData] = useState({
@@ -166,13 +267,34 @@ export const FileVerificationPage = ({ onNavigateHome, onShowToast }) => {
       const hashArray = Array.from(new Uint8Array(digest));
       const computedHex = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
 
-      const isMatch = computedHex === verificationData.blockchainHash.toUpperCase();
+      // Check backend PoE & File Registry for this SHA-256 hash
+      let registryMatch = null;
+      try {
+        const res = await fetch('/api/files/verify-hash', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileId: computedHex.toLowerCase(), currentFileHash: computedHex }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.foundInRegistry) {
+            registryMatch = data;
+          }
+        }
+      } catch {}
+
+      const effectiveBlockchainHash = registryMatch ? registryMatch.blockchainHash : verificationData.blockchainHash;
+      const isMatch = computedHex === effectiveBlockchainHash.toUpperCase();
 
       setVerificationData((prev) => ({
         ...prev,
         fileName: file.name,
+        blockchainHash: effectiveBlockchainHash,
+        blockchainHashShort: effectiveBlockchainHash.slice(0, 8) + '...',
         currentFileHash: computedHex,
-        currentFileHashShort: computedHex.slice(0, 6) + '...',
+        currentFileHashShort: computedHex.slice(0, 8) + '...',
+        blockNumber: registryMatch?.blockNumber || prev.blockNumber,
+        timestamp: registryMatch?.timestamp || prev.timestamp,
         isVerified: isMatch,
         result: isMatch ? 'FILE VERIFIED' : 'FILE MODIFIED',
         statusText: isMatch ? '✅ FILE VERIFIED' : '❌ FILE MODIFIED',
@@ -654,6 +776,226 @@ export const FileVerificationPage = ({ onNavigateHome, onShowToast }) => {
           </div>
         </div>
 
+      </div>
+
+      {/* 📜 PROOF OF EXISTENCE (TIMESTAMPED ON-CHAIN NOTARIZATION) */}
+      <div
+        className="glass-panel"
+        style={{
+          marginTop: '2rem',
+          padding: '2rem',
+          borderRadius: '20px',
+          border: '1px solid rgba(139, 92, 246, 0.35)',
+          background: 'linear-gradient(145deg, rgba(139, 92, 246, 0.05) 0%, rgba(5, 11, 20, 0.85) 100%)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+          <div>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#c4b5fd', fontSize: '0.78rem', fontWeight: 700, letterSpacing: '1px', textTransform: 'uppercase' }}>
+              <Award size={15} />
+              <span>On-Chain Notarization</span>
+            </div>
+            <h2 style={{ margin: '0.25rem 0 0', fontSize: '1.4rem', fontWeight: 800 }}>
+              Proof of Existence (Legal, Contracts &amp; Research)
+            </h2>
+            <p style={{ margin: '0.35rem 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+              Anchor a timestamped SHA-256 hash on-chain without uploading the document itself — proving the file existed at a specific time and has never been altered.
+            </p>
+          </div>
+          <span className="badge badge-purple" style={{ fontSize: '0.74rem' }}>
+            {poeProofs.length} Notarized Proofs
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem', marginBottom: '1rem' }}>
+          <div>
+            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+              1. Select Document (Hashed Locally in Browser):
+            </label>
+            <label
+              className="btn btn-secondary"
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                fontSize: '0.82rem',
+                padding: '0.55rem 0.85rem',
+                borderColor: poePendingFile ? '#10b981' : 'rgba(139, 92, 246, 0.4)',
+              }}
+            >
+              <UploadCloud size={15} />
+              <span>{poePendingFile ? poePendingFile.fileName : 'Choose Legal / Contract / Research File'}</span>
+              <input type="file" onChange={handlePoeFileSelect} style={{ display: 'none' }} />
+            </label>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+              2. Document Category:
+            </label>
+            <select
+              value={poeCategory}
+              onChange={(e) => setPoeCategory(e.target.value)}
+              style={{
+                width: '100%',
+                background: 'rgba(0,0,0,0.45)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                borderRadius: '8px',
+                color: '#f8fafc',
+                fontSize: '0.82rem',
+                padding: '0.55rem 0.75rem',
+              }}
+            >
+              <option value="Legal Document">Legal Document / Affidavit</option>
+              <option value="Contract">Smart / Business Contract</option>
+              <option value="Research Paper">Research Paper / Patent IP</option>
+              <option value="Financial Audit">Financial / Compliance Record</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '0.76rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>
+              3. Optional Note:
+            </label>
+            <input
+              type="text"
+              value={poeDescription}
+              onChange={(e) => setPoeDescription(e.target.value)}
+              placeholder="e.g. Signed NDA v1.0"
+              style={{
+                width: '100%',
+                background: 'rgba(0,0,0,0.45)',
+                border: '1px solid rgba(255,255,255,0.14)',
+                borderRadius: '8px',
+                color: '#f8fafc',
+                fontSize: '0.82rem',
+                padding: '0.55rem 0.75rem',
+              }}
+            />
+          </div>
+        </div>
+
+        {poePendingFile && (
+          <div style={{
+            padding: '0.85rem 1rem',
+            borderRadius: '10px',
+            background: 'rgba(0,0,0,0.35)',
+            border: '1px solid rgba(16, 185, 129, 0.3)',
+            marginBottom: '1rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+          }}>
+            <div style={{ fontSize: '0.78rem' }}>
+              <div style={{ color: '#6ee7b7', fontWeight: 700 }}>Local SHA-256 Fingerprint Ready:</div>
+              <code className="mono" style={{ color: '#f8fafc', wordBreak: 'break-all' }}>{poePendingFile.sha256Hash}</code>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleNotarizeDocument}
+              disabled={isNotarizing}
+              style={{ fontSize: '0.82rem', padding: '0.5rem 1.1rem' }}
+            >
+              <Award size={15} />
+              <span>{isNotarizing ? 'Anchoring On-Chain...' : 'Anchor Proof of Existence'}</span>
+            </button>
+          </div>
+        )}
+
+        {activeProofCert && (
+          <div style={{
+            padding: '1rem 1.25rem',
+            borderRadius: '12px',
+            background: 'rgba(16, 185, 129, 0.1)',
+            border: '1px solid rgba(16, 185, 129, 0.4)',
+            marginBottom: '1rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+          }}>
+            <div style={{ fontSize: '0.8rem', lineHeight: 1.5 }}>
+              <div style={{ color: '#6ee7b7', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <CheckCircle2 size={16} />
+                <span>Proof of Existence Anchored: {activeProofCert.proofId}</span>
+              </div>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                <b>{activeProofCert.fileName}</b> ({activeProofCert.category}) • Block #{activeProofCert.blockNumber} • {new Date(activeProofCert.timestamp).toLocaleString()}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => handleDownloadCertificate(activeProofCert)}
+              style={{ fontSize: '0.78rem', padding: '0.45rem 0.9rem', borderColor: '#10b981', color: '#6ee7b7' }}
+            >
+              <Download size={14} />
+              <span>Download Certificate</span>
+            </button>
+          </div>
+        )}
+
+        {poeProofs.length > 0 && (
+          <div style={{ marginTop: '1rem' }}>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+              Recent Timestamped On-Chain Proofs (Click to Verify):
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '210px', overflowY: 'auto' }}>
+              {poeProofs.slice(0, 8).map((p) => (
+                <div
+                  key={p.proofId || p.sha256Hash}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.5rem',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: '8px',
+                    background: 'rgba(0,0,0,0.3)',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  <div>
+                    <b style={{ color: '#f8fafc' }}>{p.fileName}</b>{' '}
+                    <span className="badge badge-purple" style={{ fontSize: '0.68rem', marginLeft: '4px' }}>{p.category}</span>
+                    <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: '2px' }}>
+                      <Clock size={11} style={{ display: 'inline', marginRight: '4px' }} />
+                      {new Date(p.timestamp).toLocaleString()} • Block #{p.blockNumber} •{' '}
+                      <code className="mono">{p.sha256Hash.slice(0, 14)}...</code>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.4rem' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setFileIdInput(p.sha256Hash);
+                        fetchVerification(p.sha256Hash, false);
+                      }}
+                      style={{ fontSize: '0.72rem', padding: '0.3rem 0.6rem' }}
+                    >
+                      Verify Hash
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => handleDownloadCertificate(p)}
+                      style={{ fontSize: '0.72rem', padding: '0.3rem 0.6rem' }}
+                    >
+                      <Download size={12} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Cryptographic Architecture Summary Footer */}

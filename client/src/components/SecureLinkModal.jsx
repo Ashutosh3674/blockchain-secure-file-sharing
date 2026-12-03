@@ -22,6 +22,7 @@ import {
   EyeOff,
   Calendar,
   Layers,
+  Flame,
 } from 'lucide-react';
 import { contractService } from '../services/contractService';
 
@@ -50,15 +51,84 @@ export const SecureLinkModal = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
 
-  // Link Expiration & Download Limit State
-  const [expiryOption, setExpiryOption] = useState('48h'); // '1h' | '24h' | '48h' | '7d' | 'never'
-  const [downloadLimit, setDownloadLimit] = useState('3'); // '1' | '3' | '5' | '10' | 'unlimited'
+  // Link Expiration & Self-Destructing Link State
+  const [selfDestructEnabled, setSelfDestructEnabled] = useState(!!file?.selfDestructPolicy?.enabled);
+  const [burnAfterRead, setBurnAfterRead] = useState(!!file?.selfDestructPolicy?.burnAfterRead);
+  const [expiryOption, setExpiryOption] = useState('48h'); // '5m' | '1h' | '24h' | '48h' | '7d' | '30d' | 'never'
+  const [downloadLimit, setDownloadLimit] = useState(
+    file?.selfDestructPolicy?.maxDownloads
+      ? String(file.selfDestructPolicy.maxDownloads)
+      : '3'
+  );
+  const [isSavingPolicy, setIsSavingPolicy] = useState(false);
+  const [savedPolicy, setSavedPolicy] = useState(file?.selfDestructPolicy || null);
 
   useEffect(() => {
     setIsPublicState(file?.isPublic || false);
     setHasPassword(!!file?.hasPassword || !!file?.linkPassword);
     setPasswordInput(file?.linkPassword || '');
+    setSelfDestructEnabled(!!file?.selfDestructPolicy?.enabled);
+    setBurnAfterRead(!!file?.selfDestructPolicy?.burnAfterRead);
+    setSavedPolicy(file?.selfDestructPolicy || null);
+    if (file?.selfDestructPolicy?.maxDownloads) {
+      setDownloadLimit(String(file.selfDestructPolicy.maxDownloads));
+    }
   }, [file]);
+
+  const computeExpiresAt = (opt) => {
+    const now = Date.now();
+    if (opt === '5m') return now + 5 * 60 * 1000;
+    if (opt === '1h') return now + 3600 * 1000;
+    if (opt === '24h') return now + 24 * 3600 * 1000;
+    if (opt === '48h') return now + 48 * 3600 * 1000;
+    if (opt === '7d') return now + 7 * 24 * 3600 * 1000;
+    if (opt === '30d') return now + 30 * 24 * 3600 * 1000;
+    return 0;
+  };
+
+  const handleSaveSelfDestructPolicy = async (forceBurn = false) => {
+    setIsSavingPolicy(true);
+    try {
+      const useBurn = forceBurn || burnAfterRead;
+      const useEnabled = forceBurn ? true : selfDestructEnabled;
+      const expiresAt = useEnabled ? computeExpiresAt(expiryOption) : 0;
+      const maxDownloads = useEnabled
+        ? useBurn
+          ? 1
+          : downloadLimit === 'unlimited'
+          ? 0
+          : Number(downloadLimit) || 0
+        : 0;
+
+      const res = await contractService.setLinkSelfDestructPolicy(
+        file.ipfsHash,
+        {
+          enabled: useEnabled,
+          expiresAt,
+          maxDownloads,
+          burnAfterRead: useBurn,
+        },
+        activePersona.address
+      );
+      setSavedPolicy(res);
+      if (forceBurn) {
+        setSelfDestructEnabled(true);
+        setBurnAfterRead(true);
+        setDownloadLimit('1');
+      }
+      if (onShowToast) {
+        onShowToast(
+          useEnabled
+            ? `🔥 Self-Destructing Link armed! ${useBurn ? 'Burn After Reading (1 download)' : maxDownloads > 0 ? `Max ${maxDownloads} downloads` : 'Time-limited'}`
+            : 'Self-Destructing Link policy disabled.'
+        );
+      }
+    } catch (err) {
+      if (onShowToast) onShowToast(err.message, 'error');
+    } finally {
+      setIsSavingPolicy(false);
+    }
+  };
 
   const isOwner = file.owner.toLowerCase() === activePersona.address.toLowerCase();
 
@@ -396,69 +466,148 @@ export const SecureLinkModal = ({
             </div>
           )}
 
-          {/* Expiration Date & Download Limit Row */}
+          {/* Self-Destructing Link (Smart Contract Auto-Revoke) */}
           <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-            gap: '0.75rem',
-            paddingTop: '0.5rem',
-            borderTop: '1px solid rgba(255,255,255,0.06)',
+            paddingTop: '0.65rem',
+            borderTop: '1px solid rgba(255,255,255,0.08)',
           }}>
-            <div>
-              <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>
-                ⏳ Link Expiration Date:
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.5rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.82rem', fontWeight: 700, color: selfDestructEnabled ? '#fb7185' : 'var(--text-primary)' }}>
+                <input
+                  type="checkbox"
+                  checked={selfDestructEnabled}
+                  onChange={(e) => setSelfDestructEnabled(e.target.checked)}
+                />
+                <Flame size={15} color={selfDestructEnabled ? '#fb7185' : 'var(--text-muted)'} />
+                <span>Self-Destructing Link (Smart Contract Auto-Revoke)</span>
               </label>
-              <select
-                value={expiryOption}
-                onChange={(e) => {
-                  setExpiryOption(e.target.value);
-                  if (onShowToast) onShowToast(`Link validity set to ${e.target.options[e.target.selectedIndex].text}`);
-                }}
-                style={{
-                  width: '100%',
-                  background: 'rgba(0,0,0,0.4)',
-                  border: '1px solid rgba(255,255,255,0.12)',
-                  borderRadius: '6px',
-                  color: '#f8fafc',
-                  fontSize: '0.8rem',
-                  padding: '0.4rem 0.6rem',
-                }}
-              >
-                <option value="1h">1 Hour from now</option>
-                <option value="24h">24 Hours (1 Day)</option>
-                <option value="48h">48 Hours (2 Days) - Recommended</option>
-                <option value="7d">7 Days</option>
-                <option value="30d">30 Days</option>
-                <option value="never">Never (Permanent On-Chain)</option>
-              </select>
+
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => handleSaveSelfDestructPolicy(true)}
+                  disabled={isSavingPolicy}
+                  className="btn btn-secondary"
+                  style={{
+                    fontSize: '0.74rem',
+                    padding: '0.28rem 0.65rem',
+                    borderColor: 'rgba(244, 63, 94, 0.45)',
+                    color: '#fda4af',
+                    background: 'rgba(244, 63, 94, 0.1)',
+                  }}
+                >
+                  🔥 1-Click Burn After Read (1 Download)
+                </button>
+              )}
             </div>
 
-            <div>
-              <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>
-                📥 Download Limit per Recipient:
-              </label>
-              <select
-                value={downloadLimit}
-                onChange={(e) => {
-                  setDownloadLimit(e.target.value);
-                  if (onShowToast) onShowToast(`Download quota limit set to ${e.target.value}`);
-                }}
-                style={{
-                  width: '100%',
-                  background: 'rgba(0,0,0,0.4)',
-                  border: '1px solid rgba(255,255,255,0.12)',
-                  borderRadius: '6px',
-                  color: '#f8fafc',
-                  fontSize: '0.8rem',
-                  padding: '0.4rem 0.6rem',
-                }}
-              >
-                <option value="1">1 Download Only (Burn after read)</option>
-                <option value="3">3 Downloads (Default)</option>
-                <option value="5">5 Downloads</option>
-                <option value="10">10 Downloads</option>
-                <option value="unlimited">Unlimited Downloads</option>
-              </select>
+            {savedPolicy?.enabled && (
+              <div style={{
+                marginBottom: '0.6rem',
+                padding: '0.45rem 0.75rem',
+                borderRadius: '6px',
+                background: savedPolicy.isSelfDestructed ? 'rgba(244, 63, 94, 0.14)' : 'rgba(245, 158, 11, 0.1)',
+                border: `1px solid ${savedPolicy.isSelfDestructed ? 'rgba(244, 63, 94, 0.4)' : 'rgba(245, 158, 11, 0.35)'}`,
+                fontSize: '0.75rem',
+                color: savedPolicy.isSelfDestructed ? '#fda4af' : '#fde68a',
+                display: 'flex',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.5rem',
+              }}>
+                <span>
+                  {savedPolicy.isSelfDestructed
+                    ? `💥 SELF-DESTRUCTED: ${savedPolicy.revokedReason || 'Access revoked'}`
+                    : `⏱️ Active Policy: ${savedPolicy.maxDownloads > 0 ? `${savedPolicy.downloadCount || 0}/${savedPolicy.maxDownloads} downloads used` : 'Unlimited downloads'}${savedPolicy.expiresAt > 0 ? ` • Expires ${new Date(savedPolicy.expiresAt).toLocaleString()}` : ''}`}
+                </span>
+                {savedPolicy.burnAfterRead && !savedPolicy.isSelfDestructed && (
+                  <span style={{ fontWeight: 700, color: '#fb7185' }}>BURN AFTER READING</span>
+                )}
+              </div>
+            )}
+
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+              gap: '0.65rem',
+              opacity: selfDestructEnabled ? 1 : 0.65,
+            }}>
+              <div>
+                <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>
+                  ⏳ Auto-Revoke Timer:
+                </label>
+                <select
+                  value={expiryOption}
+                  disabled={!selfDestructEnabled}
+                  onChange={(e) => setExpiryOption(e.target.value)}
+                  style={{
+                    width: '100%',
+                    background: 'rgba(0,0,0,0.4)',
+                    border: '1px solid rgba(255,255,255,0.12)',
+                    borderRadius: '6px',
+                    color: '#f8fafc',
+                    fontSize: '0.8rem',
+                    padding: '0.4rem 0.6rem',
+                  }}
+                >
+                  <option value="5m">5 Minutes (Quick Demo)</option>
+                  <option value="1h">1 Hour from now</option>
+                  <option value="24h">24 Hours (1 Day)</option>
+                  <option value="48h">48 Hours (2 Days)</option>
+                  <option value="7d">7 Days</option>
+                  <option value="30d">30 Days</option>
+                  <option value="never">No Time Limit</option>
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'block', marginBottom: '3px' }}>
+                  📥 Max Downloads Before Revoke:
+                </label>
+                <select
+                  value={burnAfterRead ? '1' : downloadLimit}
+                  disabled={!selfDestructEnabled}
+                  onChange={(e) => {
+                    setDownloadLimit(e.target.value);
+                    setBurnAfterRead(e.target.value === '1');
+                  }}
+                  style={{
+                    width: '100%',
+                    background: 'rgba(0,0,0,0.4)',
+                    border: '1px solid rgba(255,255,255,0.12)',
+                    borderRadius: '6px',
+                    color: '#f8fafc',
+                    fontSize: '0.8rem',
+                    padding: '0.4rem 0.6rem',
+                  }}
+                >
+                  <option value="1">1 Download (Burn After Read)</option>
+                  <option value="3">3 Downloads</option>
+                  <option value="5">5 Downloads</option>
+                  <option value="10">10 Downloads</option>
+                  <option value="unlimited">Unlimited Downloads</option>
+                </select>
+              </div>
+
+              {isOwner && (
+                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => handleSaveSelfDestructPolicy(false)}
+                    disabled={isSavingPolicy}
+                    style={{
+                      width: '100%',
+                      fontSize: '0.78rem',
+                      padding: '0.45rem 0.75rem',
+                      background: selfDestructEnabled ? 'linear-gradient(135deg, #f43f5e, #f59e0b)' : undefined,
+                      border: 'none',
+                    }}
+                  >
+                    {isSavingPolicy ? 'Arming...' : selfDestructEnabled ? '🔥 Arm Self-Destruct' : 'Save Policy'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
