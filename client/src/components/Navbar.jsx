@@ -69,7 +69,7 @@ export const Navbar = ({
     }
   };
 
-  const isAdmin = user?.role === 'admin' || user?.email?.includes('ashutosh') || true; // Demo admin access
+  const isAdmin = user?.role === 'admin';
 
   return (
     <header className="glass-panel" style={{ margin: '1rem 1.5rem', padding: '0.85rem 1.75rem', borderRadius: '16px', position: 'relative', zIndex: 100 }}>
@@ -136,26 +136,28 @@ export const Navbar = ({
                 <span>🔎 File Verification</span>
               </button>
               
-              {/* Transaction Verification Button */}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={onOpenTxDetails}
-                title="Verify Blockchain Ledger Transactions"
-                style={{
-                  fontSize: '0.8rem',
-                  padding: '0.35rem 0.85rem',
-                  borderColor: 'rgba(56, 189, 248, 0.4)',
-                  background: 'rgba(56, 189, 248, 0.08)',
-                  color: '#38bdf8',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                }}
-              >
-                <Blocks size={14} />
-                <span style={{ fontWeight: 600 }}>⛓️ Verify Tx</span>
-              </button>
+              {/* Transaction Verification Button (Admin Only) */}
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={onOpenTxDetails}
+                  title="Verify Blockchain Ledger Transactions"
+                  style={{
+                    fontSize: '0.8rem',
+                    padding: '0.35rem 0.85rem',
+                    borderColor: 'rgba(56, 189, 248, 0.4)',
+                    background: 'rgba(56, 189, 248, 0.08)',
+                    color: '#38bdf8',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.45rem',
+                  }}
+                >
+                  <Blocks size={14} />
+                  <span style={{ fontWeight: 600 }}>⛓️ Verify Tx</span>
+                </button>
+              )}
 
               {/* Admin Panel Button (Strictly Restricted to Enterprise Admins) */}
               {user?.role === 'admin' && (

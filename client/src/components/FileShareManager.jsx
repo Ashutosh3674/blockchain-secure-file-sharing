@@ -354,9 +354,38 @@ export const FileShareManager = ({ onShowToast }) => {
     } catch {}
   };
 
-  // Active, Trashed, and Recent collections
-  const activeFiles = files.filter((f) => f && f.status !== 'trashed' && f.status !== 'crypto_shredded');
-  const trashedFiles = files.filter((f) => f && f.status === 'trashed');
+  // Role separation: Admin sees all vault files & audit tools; normal users only see their own + shared files
+  const isAdminUser = user?.role === 'admin';
+
+  const isOwnedByCurrentUser = (f) => {
+    if (!f) return false;
+    const ownerAddr = (f.owner || '').toLowerCase();
+    const activeAddr = (activePersona?.address || '').toLowerCase();
+    const userWallet = (user?.walletAddress || '').toLowerCase();
+    const userEmail = (user?.email || '').toLowerCase();
+    return (
+      (activeAddr && ownerAddr === activeAddr) ||
+      (userWallet && ownerAddr === userWallet) ||
+      (userEmail && f.ownerEmail && f.ownerEmail.toLowerCase() === userEmail)
+    );
+  };
+
+  const isVisibleToCurrentUser = (f) => {
+    if (!f) return false;
+    if (isAdminUser) return true;
+    if (isOwnedByCurrentUser(f)) return true;
+    if (f.isPublic) return true;
+    const activeAddr = (activePersona?.address || '').toLowerCase();
+    const userWallet = (user?.walletAddress || '').toLowerCase();
+    const userEmail = (user?.email || '').toLowerCase();
+    const check = contractService.hasAccess(f.ipfsHash, activeAddr || userWallet, userEmail);
+    return !!check?.hasAccess;
+  };
+
+  // Active, Trashed, and Recent collections (scoped by role)
+  const visibleFiles = files.filter(isVisibleToCurrentUser);
+  const activeFiles = visibleFiles.filter((f) => f && f.status !== 'trashed' && f.status !== 'crypto_shredded');
+  const trashedFiles = visibleFiles.filter((f) => f && f.status === 'trashed' && (isAdminUser || isOwnedByCurrentUser(f)));
   const recentFiles = [...activeFiles]
     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
     .slice(0, 5);
@@ -482,9 +511,9 @@ export const FileShareManager = ({ onShowToast }) => {
   };
 
   const handleClearRootVault = async () => {
-    const rootFiles = activeFiles.filter((f) => !f.folderId);
+    const rootFiles = activeFiles.filter((f) => !f.folderId && (isAdminUser || isOwnedByCurrentUser(f)));
     if (rootFiles.length === 0) {
-      if (onShowToast) onShowToast('Root Vault is already empty.', 'info');
+      if (onShowToast) onShowToast('No owned files in Root Vault to delete.', 'info');
       return;
     }
     if (!confirm(`Move all ${rootFiles.length} file(s) from Root Vault to Trash?`)) return;
@@ -1175,28 +1204,32 @@ export const FileShareManager = ({ onShowToast }) => {
             <Trash2 size={16} color={activeTab === 'trash' ? '#f43f5e' : 'var(--text-secondary)'} />
             <span>🗑️ Trash &amp; Recycle Bin ({trashedFiles.length})</span>
           </button>
-          <button
-            className="btn btn-secondary"
-            onClick={() => setActiveTab('logs')}
-            style={{
-              background: activeTab === 'logs' ? 'rgba(139, 92, 246, 0.15)' : undefined,
-              borderColor: activeTab === 'logs' ? 'var(--accent-purple)' : undefined,
-            }}
-          >
-            <Blocks size={16} />
-            <span>Blockchain Logs ({logs.length})</span>
-          </button>
-          <button
-            className="btn btn-secondary"
-            onClick={() => setActiveTab('keys')}
-            style={{
-              background: activeTab === 'keys' ? 'rgba(245, 158, 11, 0.15)' : undefined,
-              borderColor: activeTab === 'keys' ? '#f59e0b' : undefined,
-            }}
-          >
-            <Key size={16} />
-            <span>Key Management &amp; Envelope</span>
-          </button>
+          {isAdminUser && (
+            <>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setActiveTab('logs')}
+                style={{
+                  background: activeTab === 'logs' ? 'rgba(139, 92, 246, 0.15)' : undefined,
+                  borderColor: activeTab === 'logs' ? 'var(--accent-purple)' : undefined,
+                }}
+              >
+                <Blocks size={16} />
+                <span>Blockchain Logs ({logs.length})</span>
+              </button>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setActiveTab('keys')}
+                style={{
+                  background: activeTab === 'keys' ? 'rgba(245, 158, 11, 0.15)' : undefined,
+                  borderColor: activeTab === 'keys' ? '#f59e0b' : undefined,
+                }}
+              >
+                <Key size={16} />
+                <span>Key Management &amp; Envelope</span>
+              </button>
+            </>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -1440,7 +1473,7 @@ export const FileShareManager = ({ onShowToast }) => {
 
               {/* Root Vault Actions: Clear Root Files & + New Folder */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                {!currentFolderId && activeFiles.some((f) => !f.folderId) && (
+                {!currentFolderId && activeFiles.some((f) => !f.folderId && (isAdminUser || isOwnedByCurrentUser(f))) && (
                   <button
                     type="button"
                     className="btn btn-secondary"
@@ -1452,10 +1485,10 @@ export const FileShareManager = ({ onShowToast }) => {
                       color: '#fda4af',
                       background: 'rgba(244, 63, 94, 0.08)',
                     }}
-                    title="Move all files in Root Vault to Trash"
+                    title="Move your files in Root Vault to Trash"
                   >
                     <Trash2 size={14} />
-                    <span>Delete Root Files ({activeFiles.filter((f) => !f.folderId).length})</span>
+                    <span>Delete Root Files ({activeFiles.filter((f) => !f.folderId && (isAdminUser || isOwnedByCurrentUser(f))).length})</span>
                   </button>
                 )}
 
@@ -2782,8 +2815,8 @@ export const FileShareManager = ({ onShowToast }) => {
         </div>
       )}
 
-      {/* Tab 2: Blockchain Event Logs */}
-      {activeTab === 'logs' && (
+      {/* Tab 2: Blockchain Event Logs (Admin Only) */}
+      {isAdminUser && activeTab === 'logs' && (
         <div className="glass-panel" style={{ padding: '1.75rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
             <div>
@@ -2943,8 +2976,8 @@ export const FileShareManager = ({ onShowToast }) => {
         </div>
       )}
 
-      {/* Tab 3: Key Management & Envelope Architecture */}
-      {activeTab === 'keys' && (
+      {/* Tab 3: Key Management & Envelope Architecture (Admin Only) */}
+      {isAdminUser && activeTab === 'keys' && (
         <div className="glass-panel" style={{ padding: '2rem' }}>
           
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.25rem' }}>
