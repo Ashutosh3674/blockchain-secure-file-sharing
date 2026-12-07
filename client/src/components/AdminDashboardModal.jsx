@@ -51,10 +51,10 @@ export const AdminDashboardModal = ({ isOpen, onClose, onShowToast }) => {
 
   // Headline metrics state (matching prompt exactly)
   const [metrics, setMetrics] = useState({
-    totalUsers: '1,250',
-    totalFiles: '5,421',
-    activeShares: '2,310',
-    blockchainTx: '8,920',
+    totalUsers: '0',
+    totalFiles: '0',
+    activeShares: '0',
+    blockchainTx: '0',
   });
 
   const [users, setUsers] = useState([]);
@@ -675,7 +675,7 @@ export const AdminDashboardModal = ({ isOpen, onClose, onShowToast }) => {
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-muted)' }}>Decentralized Network Pins:</span>
-                  <b style={{ color: 'var(--accent-emerald)' }}>{storageStats?.decentralizedPins || 5421} total</b>
+                  <b style={{ color: 'var(--accent-emerald)' }}>{storageStats?.decentralizedPins || 0} total</b>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--text-muted)' }}>Compression & Encoding:</span>

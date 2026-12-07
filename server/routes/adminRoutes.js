@@ -104,12 +104,37 @@ router.get('/dashboard', protect, requireAdmin, async (req, res) => {
   try {
     const liveUsersCount = await User.countDocuments();
 
-    // 4 Canonical Dashboard Metrics
+    // Compute real live metrics from files.json and poe_registry.json
+    const FILES_DATA_FILE = path.join(__dirname, '..', 'data', 'files.json');
+    const POE_DATA_FILE = path.join(__dirname, '..', 'data', 'poe_registry.json');
+    let liveFiles = [];
+    let liveProofs = [];
+    try {
+      if (fs.existsSync(FILES_DATA_FILE)) {
+        liveFiles = JSON.parse(fs.readFileSync(FILES_DATA_FILE, 'utf-8') || '[]');
+      }
+    } catch {}
+    try {
+      if (fs.existsSync(POE_DATA_FILE)) {
+        liveProofs = JSON.parse(fs.readFileSync(POE_DATA_FILE, 'utf-8') || '[]');
+      }
+    } catch {}
+
+    const activeFilesList = liveFiles.filter((f) => f && f.status !== 'crypto_shredded');
+    const activeSharesCount = activeFilesList.reduce((acc, f) => {
+      const perms = Object.values(f.permissions || {}).filter(
+        (p) => p && p.isAuthorized && (!p.expiresAt || p.expiresAt > Date.now())
+      );
+      return acc + perms.length + (f.isPublic ? 1 : 0);
+    }, 0);
+    const totalTxCount = liveFiles.length + activeSharesCount + liveProofs.length;
+
+    // 4 Real Live Dashboard Metrics
     const headlineMetrics = {
-      totalUsers: 1250 + (liveUsersCount || 0),
-      totalFiles: 5421,
-      activeShares: 2310,
-      blockchainTx: 8920,
+      totalUsers: liveUsersCount || 0,
+      totalFiles: activeFilesList.length,
+      activeShares: activeSharesCount,
+      blockchainTx: totalTxCount,
     };
 
     // System Statistics
@@ -144,14 +169,14 @@ router.get('/dashboard', protect, requireAdmin, async (req, res) => {
 
     const storageStats = {
       totalStorageAllocatedGB: 500,
-      totalStorageUsedGB: (182.4).toFixed(1),
-      storageUsedPercent: 36.5,
+      totalStorageUsedGB: (localBytesTotal / (1024 * 1024 * 1024)).toFixed(4),
+      storageUsedPercent: Number(Math.min(100, (localBytesTotal / (500 * 1024 * 1024 * 1024)) * 100).toFixed(4)),
       localIPFSPins: localPinsCount,
       localIPFSBytes: localBytesTotal,
-      decentralizedPins: 5421,
-      deduplicatedSavingsGB: 34.8,
+      decentralizedPins: localPinsCount,
+      deduplicatedSavingsGB: 0,
       compressionAlgorithm: 'AES-256-GCM + Base58 Multihash',
-      maxUploadPerFileMB: 50,
+      maxUploadPerFileMB: 2048,
     };
 
     // Zero-Knowledge Architecture Confirmation
@@ -224,7 +249,7 @@ router.get('/users', protect, requireAdmin, async (req, res) => {
       success: true,
       count: list.length,
       liveUsersCount: liveAdminUsers.length,
-      totalRegistered: Math.max(1250, 1250 + liveAdminUsers.length),
+      totalRegistered: liveAdminUsers.length,
       users: list,
     });
   } catch (error) {

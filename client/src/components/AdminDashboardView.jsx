@@ -40,10 +40,10 @@ export const AdminDashboardView = ({ onShowToast, onNavigateHome }) => {
 
   // Headline metrics state
   const [metrics, setMetrics] = useState({
-    totalUsers: '1,250',
-    totalFiles: '5,421',
-    activeShares: '2,310',
-    blockchainTx: '8,920',
+    totalUsers: '0',
+    totalFiles: '0',
+    activeShares: '0',
+    blockchainTx: '0',
   });
 
   const [users, setUsers] = useState([]);
