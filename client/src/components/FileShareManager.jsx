@@ -390,6 +390,16 @@ export const FileShareManager = ({ onShowToast }) => {
     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
     .slice(0, 5);
 
+  const visibleIpfsSet = new Set(visibleFiles.map((f) => (f.ipfsHash || '').toLowerCase()));
+  const activeWalletLower = (activePersona?.address || user?.walletAddress || '').toLowerCase();
+  const scopedLogs = isAdminUser
+    ? logs
+    : logs.filter((l) => {
+        const hashMatch = l.ipfsHash && visibleIpfsSet.has(String(l.ipfsHash).toLowerCase());
+        const callerMatch = activeWalletLower && l.details && l.details.toLowerCase().includes(activeWalletLower.slice(0, 10));
+        return hashMatch || callerMatch;
+      });
+
   // Filtered & Sorted files for the main files view
   const displayedFiles = activeFiles
     .filter((file) => {
@@ -987,12 +997,12 @@ export const FileShareManager = ({ onShowToast }) => {
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {logs.length === 0 ? (
+              {scopedLogs.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '1rem 0.5rem', color: 'var(--text-muted)', fontSize: '0.78rem' }}>
-                  No recent blockchain events recorded
+                  No recent activity recorded
                 </div>
               ) : (
-                logs.slice(0, 3).map((item, idx) => (
+                scopedLogs.slice(0, 3).map((item, idx) => (
                   <div key={item.txHash || idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', padding: '0.35rem 0.5rem', background: 'rgba(255,255,255,0.02)', borderRadius: '4px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       <FileText size={14} color="var(--accent-cyan)" />
@@ -1204,31 +1214,29 @@ export const FileShareManager = ({ onShowToast }) => {
             <Trash2 size={16} color={activeTab === 'trash' ? '#f43f5e' : 'var(--text-secondary)'} />
             <span>🗑️ Trash &amp; Recycle Bin ({trashedFiles.length})</span>
           </button>
+          <button
+            className="btn btn-secondary"
+            onClick={() => setActiveTab('logs')}
+            style={{
+              background: activeTab === 'logs' ? 'rgba(139, 92, 246, 0.15)' : undefined,
+              borderColor: activeTab === 'logs' ? 'var(--accent-purple)' : undefined,
+            }}
+          >
+            <Blocks size={16} />
+            <span>{isAdminUser ? `Blockchain Logs (${scopedLogs.length})` : `⚡ Activity Log (${scopedLogs.length})`}</span>
+          </button>
           {isAdminUser && (
-            <>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setActiveTab('logs')}
-                style={{
-                  background: activeTab === 'logs' ? 'rgba(139, 92, 246, 0.15)' : undefined,
-                  borderColor: activeTab === 'logs' ? 'var(--accent-purple)' : undefined,
-                }}
-              >
-                <Blocks size={16} />
-                <span>Blockchain Logs ({logs.length})</span>
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setActiveTab('keys')}
-                style={{
-                  background: activeTab === 'keys' ? 'rgba(245, 158, 11, 0.15)' : undefined,
-                  borderColor: activeTab === 'keys' ? '#f59e0b' : undefined,
-                }}
-              >
-                <Key size={16} />
-                <span>Key Management &amp; Envelope</span>
-              </button>
-            </>
+            <button
+              className="btn btn-secondary"
+              onClick={() => setActiveTab('keys')}
+              style={{
+                background: activeTab === 'keys' ? 'rgba(245, 158, 11, 0.15)' : undefined,
+                borderColor: activeTab === 'keys' ? '#f59e0b' : undefined,
+              }}
+            >
+              <Key size={16} />
+              <span>Key Management &amp; Envelope</span>
+            </button>
           )}
         </div>
 
@@ -2857,14 +2865,16 @@ export const FileShareManager = ({ onShowToast }) => {
         </div>
       )}
 
-      {/* Tab 2: Blockchain Event Logs (Admin Only) */}
-      {isAdminUser && activeTab === 'logs' && (
+      {/* Tab 2: Activity & Blockchain Event Logs */}
+      {activeTab === 'logs' && (
         <div className="glass-panel" style={{ padding: '1.75rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
             <div>
-              <h3 style={{ fontSize: '1.2rem' }}>On-Chain Immutable Audit Trail</h3>
+              <h3 style={{ fontSize: '1.2rem' }}>{isAdminUser ? 'On-Chain Immutable Audit Trail' : 'Your Activity Log'}</h3>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                Verifiable event logs emitted by <code>FileAccessControl.sol</code> on EVM.
+                {isAdminUser
+                  ? <>Verifiable event logs emitted by <code>FileAccessControl.sol</code> on EVM.</>
+                  : 'Chronological record of your file uploads, shares, downloads, and verifications.'}
               </p>
             </div>
             <button className="btn btn-secondary" onClick={refreshData} style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}>
@@ -2873,7 +2883,8 @@ export const FileShareManager = ({ onShowToast }) => {
             </button>
           </div>
 
-          {/* ⛓️ Transaction Verification Banner */}
+          {/* ⛓️ Transaction Verification Banner (Admin Only) */}
+          {isAdminUser && (
           <div
             style={{
               background: 'linear-gradient(135deg, rgba(0, 242, 254, 0.08) 0%, rgba(139, 92, 246, 0.08) 100%)',
@@ -2910,9 +2921,10 @@ export const FileShareManager = ({ onShowToast }) => {
               <span>⛓️ Verify Ledger Details</span>
             </button>
           </div>
+          )}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-            {logs.length === 0 ? (
+            {scopedLogs.length === 0 ? (
               <div
                 style={{
                   background: 'rgba(255, 255, 255, 0.02)',
@@ -2923,13 +2935,13 @@ export const FileShareManager = ({ onShowToast }) => {
                 }}
               >
                 <Clock size={36} color="var(--accent-cyan)" style={{ margin: '0 auto 1rem', opacity: 0.5 }} />
-                <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.5rem' }}>No Blockchain Transactions Yet</h4>
+                <h4 style={{ color: 'var(--text-primary)', marginBottom: '0.5rem' }}>No Activity Recorded Yet</h4>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', maxWidth: '420px', margin: '0 auto' }}>
-                  Transactions will appear here as soon as you upload files, grant access, or download encrypted files.
+                  Activity will appear here as soon as you upload files, share access, or download encrypted files.
                 </p>
               </div>
             ) : (
-              logs.map((log) => (
+              scopedLogs.map((log) => (
                 <div
                   key={log.txHash}
                   style={{
