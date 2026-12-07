@@ -1094,7 +1094,7 @@ router.post('/register', optionalAuth, (req, res) => {
 // @access  Public / Authenticated
 router.post('/grant-access', optionalAuth, (req, res) => {
   try {
-    const { ipfsHash, recipientAddress, recipientEmail, wrappedKey, expiresAt, maxDownloads } = req.body;
+    const { ipfsHash, recipientAddress, recipientEmail, wrappedKey, expiresAt, maxDownloads, sharedBy, sharedByName, sharedByEmail } = req.body;
     if (!ipfsHash || !recipientAddress) {
       return res.status(400).json({ success: false, message: 'ipfsHash and recipientAddress are required' });
     }
@@ -1136,11 +1136,28 @@ router.post('/grant-access', optionalAuth, (req, res) => {
       file.authorizedRecipients.push(cleanEmail);
     }
 
+    const nowTs = Date.now();
+    const resolvedSenderName = sharedByName || (req.user && req.user.name) || file.ownerName || 'Verified Sender';
+    const resolvedSenderAddr = (sharedBy || (req.user && req.user.walletAddress) || file.owner || '').toLowerCase();
+    const resolvedSenderEmail = sharedByEmail || (req.user && req.user.email) || file.ownerEmail || '';
+
+    if (!file.ownerName && resolvedSenderName !== 'Verified Sender') {
+      file.ownerName = resolvedSenderName;
+    }
+    if (!file.ownerEmail && resolvedSenderEmail) {
+      file.ownerEmail = resolvedSenderEmail;
+    }
+    file.lastSharedAt = nowTs;
+
     const permData = {
       isAuthorized: true,
       expiresAt: Number(expiresAt) || 0,
       maxDownloads: Number(maxDownloads) || 0,
       downloadCount: (file.permissions && file.permissions[cleanRecipient] && file.permissions[cleanRecipient].downloadCount) || 0,
+      grantedAt: nowTs,
+      sharedBy: resolvedSenderAddr,
+      sharedByName: resolvedSenderName,
+      sharedByEmail: resolvedSenderEmail,
     };
 
     if (!file.permissions) file.permissions = {};

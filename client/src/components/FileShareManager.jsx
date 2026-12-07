@@ -1352,7 +1352,18 @@ export const FileShareManager = ({ onShowToast }) => {
               {/* Shared files quick card list */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '1rem' }}>
                 {sharedWithMeFiles.map((f) => {
-                  const sender = f.ownerName || getPersonaNameByAddress(f.owner);
+                  const activeAddr = (activePersona?.address || '').toLowerCase();
+                  const userWallet = (user?.walletAddress || '').toLowerCase();
+                  const userEmail = (user?.email || '').toLowerCase();
+                  const perm = f.permissions && (
+                    f.permissions[activeAddr] ||
+                    (userWallet && f.permissions[userWallet]) ||
+                    (userEmail && f.permissions[userEmail])
+                  );
+                  const sender = perm?.sharedByName || f.ownerName || getPersonaNameByAddress(f.owner);
+                  const senderWallet = perm?.sharedBy || f.owner || '';
+                  const sharedTs = perm?.grantedAt || f.lastSharedAt || f.uploadedAt || f.timestamp;
+                  const sharedTimeLabel = sharedTs ? new Date(sharedTs).toLocaleString() : 'Just now';
                   return (
                     <div
                       key={f.ipfsHash}
@@ -1368,9 +1379,9 @@ export const FileShareManager = ({ onShowToast }) => {
                       }}
                     >
                       <div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.45rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.45rem', gap: '0.5rem', flexWrap: 'wrap' }}>
                           <span className="badge badge-purple" style={{ fontSize: '0.72rem', padding: '0.2rem 0.55rem' }}>
-                            Shared by: {sender}
+                            Shared by: {sender} {senderWallet ? `(${truncate(senderWallet)})` : ''}
                           </span>
                           <span className="badge badge-cyan" style={{ fontSize: '0.7rem' }}>
                             {(f.fileSize / (1024 * 1024)).toFixed(2)} MB
@@ -1379,7 +1390,11 @@ export const FileShareManager = ({ onShowToast }) => {
                         <h5 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#f8fafc', wordBreak: 'break-word' }}>
                           {f.fileName}
                         </h5>
-                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                          <Clock size={12} color="var(--accent-cyan)" />
+                          <span>Shared on: {sharedTimeLabel}</span>
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '3px' }}>
                           IPFS CID: <code className="mono" style={{ color: 'var(--accent-cyan)' }}>{truncate(f.ipfsHash, 14)}</code>
                         </div>
                       </div>
@@ -1797,7 +1812,17 @@ export const FileShareManager = ({ onShowToast }) => {
                               }}
                             >
                               <Download size={12} />
-                              📥 Shared With You by {file.ownerName || getPersonaNameByAddress(file.owner)}
+                              📥 Shared by {file.ownerName || getPersonaNameByAddress(file.owner)} •{' '}
+                              {new Date(
+                                (file.permissions &&
+                                  (file.permissions[(activePersona?.address || '').toLowerCase()]?.grantedAt ||
+                                    file.permissions[(user?.walletAddress || '').toLowerCase()]?.grantedAt ||
+                                    file.permissions[(user?.email || '').toLowerCase()]?.grantedAt)) ||
+                                  file.lastSharedAt ||
+                                  file.uploadedAt ||
+                                  file.timestamp ||
+                                  Date.now()
+                              ).toLocaleString()}
                             </span>
                           )}
                           {file.status === 'crypto_shredded' ? (
@@ -2583,7 +2608,8 @@ export const FileShareManager = ({ onShowToast }) => {
                     letterSpacing: '0.6px',
                   }}>
                     <th style={{ padding: '0.9rem 1.25rem' }}>File</th>
-                    <th style={{ padding: '0.9rem 1.25rem' }}>From</th>
+                    <th style={{ padding: '0.9rem 1.25rem' }}>Shared By (From)</th>
+                    <th style={{ padding: '0.9rem 1.25rem' }}>Shared On</th>
                     <th style={{ padding: '0.9rem 1.25rem' }}>Mode</th>
                     <th style={{ padding: '0.9rem 1.25rem' }}>Expiry</th>
                     <th style={{ padding: '0.9rem 1.25rem' }}>Status</th>
@@ -2609,7 +2635,10 @@ export const FileShareManager = ({ onShowToast }) => {
                       expiryDisplay = new Date(perm.expiresAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
                     }
 
-                    const senderName = file.ownerName || getPersonaNameByAddress(file.owner);
+                    const senderName = perm?.sharedByName || file.ownerName || getPersonaNameByAddress(file.owner);
+                    const senderAddress = perm?.sharedBy || file.owner || '';
+                    const sharedTs = perm?.grantedAt || file.lastSharedAt || file.uploadedAt || file.timestamp;
+                    const sharedAtDisplay = sharedTs ? new Date(sharedTs).toLocaleString() : 'Unknown';
 
                     return (
                       <tr
@@ -2675,13 +2704,26 @@ export const FileShareManager = ({ onShowToast }) => {
                           </div>
                         </td>
 
-                        {/* 2. From */}
+                        {/* 2. Shared By (From) */}
                         <td style={{ padding: '0.9rem 1.25rem' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                            <span className="badge badge-purple" style={{ fontSize: '0.76rem', padding: '0.25rem 0.65rem' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                            <span className="badge badge-purple" style={{ fontSize: '0.76rem', padding: '0.25rem 0.65rem', alignSelf: 'flex-start' }}>
                               {senderName}
                             </span>
+                            {senderAddress && (
+                              <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                                {truncate(senderAddress)}
+                              </span>
+                            )}
                           </div>
+                        </td>
+
+                        {/* 3. Shared On (Timestamp) */}
+                        <td style={{ padding: '0.9rem 1.25rem' }}>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <Clock size={12} color="var(--accent-cyan)" />
+                            {sharedAtDisplay}
+                          </span>
                         </td>
 
                         {/* Mode */}

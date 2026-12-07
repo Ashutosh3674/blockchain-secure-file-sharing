@@ -438,13 +438,22 @@ export const contractService = {
       targetFile.authorizedRecipients.push(cleanEmail);
     }
 
-    // Permissions with expiry & max download quota tracking
+    // Permissions with expiry, max download quota & sender/timestamp tracking
     if (!targetFile.permissions) targetFile.permissions = {};
+    const nowTs = Date.now();
+    const senderAddr = (currentAddress || targetFile.owner || '').toLowerCase();
+    const grantedByName = targetFile.ownerName || getPersonaNameByAddress(senderAddr) || 'Verified Sender';
+    targetFile.lastSharedAt = nowTs;
+
     const permObj = {
       isAuthorized: true,
       expiresAt: expiresAt || 0, // 0 = permanent, otherwise epoch ms
       maxDownloads: maxDownloads || 0, // 0 = unlimited, e.g. 3
       downloadCount: 0,
+      grantedAt: nowTs,
+      sharedBy: senderAddr,
+      sharedByName: grantedByName,
+      sharedByEmail: targetFile.ownerEmail || '',
     };
     targetFile.permissions[cleanRecipient] = permObj;
     if (cleanEmail) {
@@ -472,6 +481,9 @@ export const contractService = {
           wrappedKey,
           expiresAt,
           maxDownloads,
+          sharedBy: senderAddr,
+          sharedByName: grantedByName,
+          sharedByEmail: targetFile.ownerEmail || undefined,
         }),
       });
     } catch (e) {

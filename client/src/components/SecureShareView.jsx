@@ -389,9 +389,15 @@ export const SecureShareView = ({
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap', fontSize: '0.8rem' }}>
               <div>
-                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.72rem' }}>OWNER</span>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.72rem' }}>SHARED BY (SENDER)</span>
                 <span className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
                   {file.ownerName || getPersonaNameByAddress(file.owner)} ({file.owner.slice(0, 6)}...{file.owner.slice(-4)})
+                </span>
+              </div>
+              <div>
+                <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.72rem' }}>SHARED ON</span>
+                <span style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>
+                  {new Date(file.lastSharedAt || file.uploadedAt || file.timestamp || Date.now()).toLocaleString()}
                 </span>
               </div>
               <div>
