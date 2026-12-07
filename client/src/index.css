@@ -473,12 +473,18 @@ h1, h2, h3, h4, h5, h6 {
   justify-content: center;
   padding: 1.5rem;
   z-index: 1000;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   animation: fadeIn 0.2s ease-out;
 }
 
 .modal-card {
   width: 100%;
   max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: auto;
   background: var(--card-bg);
   border: 1px solid var(--card-border-hover);
   border-radius: var(--radius-lg);
