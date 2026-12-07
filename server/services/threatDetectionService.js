@@ -210,9 +210,10 @@ function scanFileThreat({ buffer, fileName = '', declaredMime = '', fileSize = 0
     }
   }
 
-  // 4. Shannon Entropy Analysis
+  // 4. Shannon Entropy Analysis (skip legitimately compressed formats like PDF, Office OpenXML, ZIP, Media)
   const entropy = calculateShannonEntropy(dataBuffer);
-  if (entropy > 7.7 && !['.zip', '.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+  const compressedSafeExts = ['.pdf', '.docx', '.pptx', '.xlsx', '.zip', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp3', '.mp4', '.gz', '.7z', '.rar'];
+  if (entropy > 7.85 && !compressedSafeExts.includes(ext)) {
     threatScore += 30;
     findings.push({
       vector: 'Entropy Analysis',

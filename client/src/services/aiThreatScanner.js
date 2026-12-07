@@ -180,8 +180,9 @@ export async function scanFileLocally(file) {
       }
     }
 
-    // Entropy Anomaly
-    if (entropy > 7.7 && !['.zip', '.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+    // Entropy Anomaly (skip legitimately compressed formats like PDF, Office OpenXML, ZIP, Media)
+    const compressedSafeExts = ['.pdf', '.docx', '.pptx', '.xlsx', '.zip', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp3', '.mp4', '.gz', '.7z', '.rar'];
+    if (entropy > 7.85 && !compressedSafeExts.includes(ext)) {
       threatScore += 30;
       findings.push({
         vector: 'Entropy Analysis',
@@ -194,7 +195,7 @@ export async function scanFileLocally(file) {
         vector: 'Entropy Analysis',
         severity: 'pass',
         title: 'Entropy Normal',
-        desc: `Shannon entropy (${entropy}/8.0) is within standard safe range.`
+        desc: `Shannon entropy (${entropy}/8.0) is within standard safe range for ${ext || 'file'}.`
       });
     }
   } catch (err) {
