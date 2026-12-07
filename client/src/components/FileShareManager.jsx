@@ -241,6 +241,10 @@ export const FileShareManager = ({ onShowToast }) => {
   const [isZkpModalOpen, setIsZkpModalOpen] = useState(false);
   const [zkpTargetFile, setZkpTargetFile] = useState(null);
 
+  // Recent Activity Logs Modal Window State
+  const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
+  const [activitySearch, setActivitySearch] = useState('');
+
   // Blockchain Transaction Details Modal State
   const [selectedTxHash, setSelectedTxHash] = useState('');
   const [isTxDetailsOpen, setIsTxDetailsOpen] = useState(false);
@@ -985,12 +989,28 @@ export const FileShareManager = ({ onShowToast }) => {
             padding: '0.85rem 1rem',
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
-              <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                ⚡ Recent Activity
-              </span>
               <button
-                onClick={() => setActiveTab('logs')}
-                style={{ background: 'none', border: 'none', color: 'var(--accent-cyan)', fontSize: '0.75rem', cursor: 'pointer' }}
+                type="button"
+                onClick={() => setIsActivityModalOpen(true)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  color: 'var(--text-secondary)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.5px',
+                }}
+                title="Open Activity Logs Window"
+              >
+                ⚡ Recent Activity
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsActivityModalOpen(true)}
+                style={{ background: 'none', border: 'none', color: 'var(--accent-cyan)', fontSize: '0.75rem', cursor: 'pointer', fontWeight: 600 }}
               >
                 View Logs &rarr;
               </button>
@@ -1003,12 +1023,27 @@ export const FileShareManager = ({ onShowToast }) => {
                 </div>
               ) : (
                 scopedLogs.slice(0, 3).map((item, idx) => (
-                  <div key={item.txHash || idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', padding: '0.35rem 0.5rem', background: 'rgba(255,255,255,0.02)', borderRadius: '4px' }}>
+                  <div
+                    key={item.txHash || idx}
+                    onClick={() => setIsActivityModalOpen(true)}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: '0.82rem',
+                      padding: '0.35rem 0.5rem',
+                      background: 'rgba(255,255,255,0.02)',
+                      borderRadius: '4px',
+                      cursor: 'pointer',
+                      gap: '0.5rem',
+                    }}
+                    title="Click to view full activity logs"
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       <FileText size={14} color="var(--accent-cyan)" />
                       <span style={{ fontWeight: 600, fontSize: '0.8rem' }}>{item.details || item.event}</span>
                     </div>
-                    <span className="badge badge-cyan" style={{ fontSize: '0.7rem' }}>{item.event}</span>
+                    <span className="badge badge-cyan" style={{ fontSize: '0.7rem', flexShrink: 0 }}>{item.event}</span>
                   </div>
                 ))
               )}
@@ -3843,6 +3878,119 @@ export const FileShareManager = ({ onShowToast }) => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ⚡ Recent Activity Logs Window */}
+      {isActivityModalOpen && (
+        <div className="modal-overlay" onClick={() => setIsActivityModalOpen(false)}>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '720px', padding: '1.75rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', gap: '1rem', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>
+                  ⚡ Recent Activity Logs
+                </h3>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  {isAdminUser ? 'All system blockchain events' : 'Your file uploads, shares, downloads & verifications'} ({scopedLogs.length})
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={refreshData}
+                  style={{ fontSize: '0.76rem', padding: '0.35rem 0.7rem' }}
+                >
+                  <RefreshCw size={13} /> Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsActivityModalOpen(false)}
+                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '1.25rem', padding: '0 4px' }}
+                >
+                  &times;
+                </button>
+              </div>
+            </div>
+
+            {/* Search Logs */}
+            <div style={{ position: 'relative', marginBottom: '1rem' }}>
+              <Search size={14} color="var(--accent-cyan)" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
+              <input
+                type="text"
+                placeholder="Search logs by event, file name, or wallet..."
+                value={activitySearch}
+                onChange={(e) => setActivitySearch(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '0.5rem 0.75rem 0.5rem 2.1rem',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  background: 'rgba(0,0,0,0.45)',
+                  color: '#fff',
+                  fontSize: '0.82rem',
+                }}
+              />
+            </div>
+
+            {/* Logs List */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', maxHeight: '55vh', overflowY: 'auto', paddingRight: '4px' }}>
+              {(() => {
+                const filtered = scopedLogs.filter((l) => {
+                  if (!activitySearch.trim()) return true;
+                  const q = activitySearch.trim().toLowerCase();
+                  return (
+                    (l.event || '').toLowerCase().includes(q) ||
+                    (l.details || '').toLowerCase().includes(q) ||
+                    (l.ipfsHash || '').toLowerCase().includes(q)
+                  );
+                });
+                if (filtered.length === 0) {
+                  return (
+                    <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+                      No activity logs found.
+                    </div>
+                  );
+                }
+                return filtered.map((log, idx) => (
+                  <div
+                    key={log.txHash || idx}
+                    style={{
+                      background: 'rgba(0,0,0,0.38)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      borderRadius: '10px',
+                      padding: '0.8rem 1rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem', marginBottom: '0.35rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <span className="badge badge-cyan" style={{ fontSize: '0.7rem' }}>{log.event}</span>
+                        {log.blockNumber && (
+                          <span className="badge badge-purple" style={{ fontSize: '0.7rem' }}>Block #{log.blockNumber}</span>
+                        )}
+                      </div>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                        <Clock size={11} style={{ display: 'inline', marginRight: '4px' }} />
+                        {log.timestamp ? new Date(log.timestamp).toLocaleString() : 'Recorded'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 500 }}>
+                      {log.details || log.event}
+                    </div>
+                    {log.txHash && (
+                      <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                        Tx: {log.txHash.slice(0, 18)}...{log.txHash.slice(-8)}
+                      </div>
+                    )}
+                  </div>
+                ));
+              })()}
+            </div>
           </div>
         </div>
       )}
