@@ -64,9 +64,14 @@ export const SecureShareView = ({
     evaluatePipeline();
   }, [shareToken, user, account, simulationMode]);
 
-  const evaluatePipeline = () => {
+  const evaluatePipeline = async () => {
+    // Sync latest registry from server so share links work across browsers/tabs
+    try {
+      await contractService.syncWithServer();
+    } catch {}
+
     let effectiveUser = user;
-    let effectiveWallet = account;
+    let effectiveWallet = account || user?.walletAddress || null;
     let overrides = null;
 
     if (simulationMode === 'logged_out') {
